@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import Messages from '../src/app/messages/page';
 import {
   cacheConversationMessages,
@@ -7,6 +7,7 @@ import {
 import { appClient } from '../src/lib/appClient';
 import { messagesCopy, reportModalCopy } from '../src/lib/app-copy';
 import '@testing-library/jest-dom';
+import toast from 'react-hot-toast';
 
 // Mock useAuth so ReportModal does not require AuthProvider
 jest.mock('../src/hooks/useAuth', () => ({
@@ -93,8 +94,8 @@ jest.mock('../src/lib/appClient', () => ({
       return channelMock;
     }),
     removeChannel: jest.fn(),
-    functions: {
-      invoke: jest.fn().mockResolvedValue({ data: null, error: null }),
+    notifications: {
+      publish: jest.fn().mockResolvedValue({ data: null, error: null }),
     },
   },
 }));
@@ -108,6 +109,14 @@ jest.mock('next/navigation', () => ({
 jest.mock('../src/components/Avatar', () => ({
   __esModule: true,
   default: ({ seed }: { seed: string }) => <div data-testid={`avatar-${seed}`} />,
+}));
+
+jest.mock('react-hot-toast', () => ({
+  __esModule: true,
+  default: {
+    success: jest.fn(),
+    error: jest.fn(),
+  },
 }));
 
 // Mock scrollIntoView
@@ -1002,9 +1011,6 @@ describe('Messages Page', () => {
   });
 
   it('blocks a user', async () => {
-    window.confirm = jest.fn(() => true);
-    window.alert = jest.fn();
-
     await renderMessagesPage();
     await waitFor(() => expect(screen.getByText('User One')).toBeInTheDocument());
     fireEvent.click(screen.getByText('User One'));
@@ -1013,9 +1019,12 @@ describe('Messages Page', () => {
     const blockButton = screen.getByTitle('Block User');
     fireEvent.click(blockButton);
 
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: messagesCopy.blockUserTitle }));
+
     await waitFor(() => {
       expect(appClient.rpc).toHaveBeenCalledWith('block_user', { target_id: 'user-1' });
-      expect(window.alert).toHaveBeenCalledWith('User blocked');
+      expect(toast.success).toHaveBeenCalledWith(messagesCopy.userBlocked);
     });
   });
 
@@ -1036,8 +1045,6 @@ describe('Messages Page', () => {
       return { select: jest.fn() };
     });
 
-    window.alert = jest.fn();
-
     await renderMessagesPage();
     await waitFor(() => expect(screen.getByText('User One')).toBeInTheDocument());
     fireEvent.click(screen.getByText('User One'));
@@ -1050,7 +1057,7 @@ describe('Messages Page', () => {
     fireEvent.submit(form!);
 
     await waitFor(() => {
-      expect(window.alert).toHaveBeenCalledWith('Failed to send message');
+      expect(toast.error).toHaveBeenCalledWith(messagesCopy.sendFailed);
     });
   });
 
@@ -1479,8 +1486,6 @@ describe('Messages Page', () => {
   });
 
   it('handles blockUser error', async () => {
-    window.confirm = jest.fn(() => true);
-    window.alert = jest.fn();
     (appClient.rpc as jest.Mock).mockImplementation(buildRpcMock({
       block_user: { error: { message: 'Block error' } },
     }));
@@ -1492,9 +1497,11 @@ describe('Messages Page', () => {
 
     const blockButton = screen.getByTitle('Block User');
     fireEvent.click(blockButton);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: messagesCopy.blockUserTitle }));
 
     await waitFor(() => {
-      expect(window.alert).toHaveBeenCalledWith('Failed to block user');
+      expect(toast.error).toHaveBeenCalledWith('Block error');
       expect(consoleErrorSpy).toHaveBeenCalledWith('Error blocking user:', { message: 'Block error' });
     });
   });
@@ -1524,7 +1531,7 @@ describe('Messages Page', () => {
         })),
       };
     });
-    (appClient.functions.invoke as jest.Mock).mockRejectedValue(new Error('Push error'));
+    (appClient.notifications.publish as jest.Mock).mockRejectedValue(new Error('Push error'));
 
     await renderMessagesPage();
     await waitFor(() => expect(screen.getByText('User One')).toBeInTheDocument());
@@ -1547,15 +1554,12 @@ describe('Messages Page', () => {
         receiver_id: 'user-1',
         content: 'New message',
       });
-      expect(appClient.functions.invoke).toHaveBeenCalledWith('send-push', {
-        body: {
-          receiver_id: 'user-1',
-          actor_id: 'me-123',
-          notification_type: 'new_message',
-          title: 'New Message',
-          body: 'New message',
-          url: '/messages?conversation=me-123',
-        },
+      expect(appClient.notifications.publish).toHaveBeenCalledWith({
+        receiverId: 'user-1',
+        type: 'new_message',
+        title: 'New Message',
+        body: 'New message',
+        url: '/messages?conversation=me-123',
       });
     });
 
@@ -1637,8 +1641,6 @@ describe('Messages Page', () => {
   });
 
   it('handles confirm cancel for block', async () => {
-    window.confirm = jest.fn(() => false);
-
     await renderMessagesPage();
     await waitFor(() => expect(screen.getByText('User One')).toBeInTheDocument());
     fireEvent.click(screen.getByText('User One'));
@@ -1647,7 +1649,9 @@ describe('Messages Page', () => {
     const blockButton = screen.getByTitle('Block User');
     fireEvent.click(blockButton);
 
-    expect(window.confirm).toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
     expect(appClient.rpc).not.toHaveBeenCalledWith('block_user', expect.anything());
   });
 

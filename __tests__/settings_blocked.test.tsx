@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import BlockedUsersPage from '../src/app/settings/blocked/page';
 import { appClient } from '../src/lib/appClient';
@@ -29,7 +29,6 @@ jest.mock('react-hot-toast', () => ({
 describe('BlockedUsersPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    window.confirm = jest.fn(() => true);
   });
 
   it('loads blocked users through the blocked-users RPC', async () => {
@@ -83,8 +82,9 @@ describe('BlockedUsersPage', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Unblock' }));
-
-    expect(window.confirm).toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(settingsCopy.blocked.unblockConfirm('Cata Walter'))).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Unblock' }));
 
     await waitFor(() => {
       expect(appClient.rpc).toHaveBeenCalledWith('unblock_user', { target_id: 'user-1' });
@@ -146,7 +146,6 @@ describe('BlockedUsersPage', () => {
   });
 
   it('does not call the unblock RPC when the confirmation is cancelled', async () => {
-    (window.confirm as jest.Mock).mockReturnValueOnce(false);
     (appClient.rpc as jest.Mock).mockResolvedValueOnce({
       data: [
         {
@@ -167,7 +166,10 @@ describe('BlockedUsersPage', () => {
     const unblockButton = await screen.findByRole('button', { name: 'Unblock' });
     fireEvent.click(unblockButton);
 
-    expect(window.confirm).toHaveBeenCalledWith(settingsCopy.blocked.unblockConfirm('Cata Walter'));
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText(settingsCopy.blocked.unblockConfirm('Cata Walter'))).toBeInTheDocument();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
     expect(appClient.rpc).toHaveBeenCalledTimes(1);
     expect(appClient.rpc).not.toHaveBeenCalledWith('unblock_user', { target_id: 'user-1' });
     expect(screen.getByText('Cata Walter')).toBeInTheDocument();
@@ -196,6 +198,8 @@ describe('BlockedUsersPage', () => {
 
     const unblockButton = await screen.findByRole('button', { name: 'Unblock' });
     fireEvent.click(unblockButton);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Unblock' }));
 
     await waitFor(() => {
       expect(consoleErrorSpy).toHaveBeenCalledWith('Error unblocking user:', expect.any(Error));
@@ -229,6 +233,8 @@ describe('BlockedUsersPage', () => {
 
     const unblockButton = await screen.findByRole('button', { name: 'Unblock' });
     fireEvent.click(unblockButton);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Unblock' }));
 
     await waitFor(() => {
       expect(consoleErrorSpy).toHaveBeenCalledWith('Error unblocking user:', { message: 'plain failure' });

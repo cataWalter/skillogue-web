@@ -539,6 +539,10 @@ export const componentCopy = {
   modal: {
     closeAriaLabel: 'Close modal',
   },
+  confirmationModal: {
+    cancel: 'Cancel',
+    confirm: 'Confirm',
+  },
   multiSelect: {
     defaultPlaceholder: 'Select...',
     noOptionsFound: 'No options found',

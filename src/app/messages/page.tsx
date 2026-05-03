@@ -6,6 +6,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { ArrowLeft, Loader2, Send, Flag, ShieldAlert, MessageSquare, Ban } from 'lucide-react';
 import { appClient } from '../../lib/appClient';
 import Avatar from '../../components/Avatar';
+import ConfirmationModal from '../../components/ConfirmationModal';
 import ReportModal from '../../components/ReportModal';
 import ConversationItem from '../../components/ConversationItem';
 import MessageItem from '../../components/MessageItem';
@@ -13,6 +14,7 @@ import Skeleton from '../../components/Skeleton';
 import { getDisplayFullName, getDisplayName } from '@/lib/profile-display';
 import { commonLabels, messagesCopy } from '@/lib/app-copy';
 import { useProfileGate } from '@/hooks/useProfileGate';
+import toast from 'react-hot-toast';
 
 import type { Profile, Message, Conversation } from '@/lib/messages-cache';
 import {
@@ -82,6 +84,7 @@ const Messages: React.FC = () => {
     const [isBlocked, setIsBlocked] = useState(false);
     const [isBlocking, setIsBlocking] = useState(false);
     const [isReportModalOpen, setReportModalOpen] = useState(false);
+    const [isBlockConfirmOpen, setIsBlockConfirmOpen] = useState(false);
     const [onlineUsers, setOnlineUsers] = useState<Set<string>>(new Set());
 
     const messagesContainerRef = useRef<HTMLDivElement>(null);
@@ -513,19 +516,20 @@ const Messages: React.FC = () => {
 
     const blockUser = async () => {
         const activeChatId = selectedChat as string;
-        if (!confirm(messagesCopy.blockConfirm)) return;
 
         const { error } = await appClient.rpc('block_user', { target_id: activeChatId });
         if (error) {
             console.error('Error blocking user:', error);
-            alert(messagesCopy.blockFailed);
+            toast.error(error.message || messagesCopy.blockFailed);
         } else {
             setIsBlocking(true);
-            alert(messagesCopy.userBlocked);
+            toast.success(messagesCopy.userBlocked);
             setSelectedChat(null);
             loadConversations();
             router.push('/messages');
         }
+
+        setIsBlockConfirmOpen(false);
     };
 
     const sendMessage = async (e: React.FormEvent) => {
@@ -578,7 +582,7 @@ const Messages: React.FC = () => {
                 cacheConversationMessages(userId, activeChatId, nextMessages);
                 return nextMessages;
             });
-            alert(messagesCopy.sendFailed);
+            toast.error(messagesCopy.sendFailed);
         } else {
             if (insertedMessage) {
                 setMessages(prev => {
@@ -601,15 +605,12 @@ const Messages: React.FC = () => {
             loadConversations();
 
             // Send Push Notification
-            appClient.functions.invoke('send-push', {
-                body: {
-                    receiver_id: activeChatId,
-                    actor_id: userId,
-                    notification_type: 'new_message',
-                    title: 'New Message',
-                    body: content,
-                    url: `/messages?conversation=${userId}`
-                }
+            appClient.notifications.publish({
+                receiverId: activeChatId,
+                type: 'new_message',
+                title: 'New Message',
+                body: content,
+                url: `/messages?conversation=${userId}`,
             }).catch(err => console.error('Failed to send push:', err));
         }
     };
@@ -706,7 +707,7 @@ const Messages: React.FC = () => {
                                     </div>
                                     <div className="flex items-center gap-1 sm:gap-2">
                                         <button
-                                            onClick={blockUser}
+                                            onClick={() => setIsBlockConfirmOpen(true)}
                                             className="glass-surface p-2 text-faint hover:text-danger transition-colors"
                                             title={messagesCopy.blockUserTitle}
                                         >
@@ -796,11 +797,22 @@ const Messages: React.FC = () => {
                             )}
 
                             {user && selectedChat && (
-                                <ReportModal
-                                    isOpen={isReportModalOpen}
-                                    onClose={() => setReportModalOpen(false)}
-                                    reportedUserId={selectedChat}
-                                />
+                                <>
+                                    <ReportModal
+                                        isOpen={isReportModalOpen}
+                                        onClose={() => setReportModalOpen(false)}
+                                        reportedUserId={selectedChat}
+                                    />
+                                    <ConfirmationModal
+                                        isOpen={isBlockConfirmOpen}
+                                        onClose={() => setIsBlockConfirmOpen(false)}
+                                        onConfirm={() => void blockUser()}
+                                        title={messagesCopy.blockUserTitle}
+                                        description={messagesCopy.blockConfirm}
+                                        confirmLabel={messagesCopy.blockUserTitle}
+                                        confirmTone="danger"
+                                    />
+                                </>
                             )}
                         </>
                     ) : (

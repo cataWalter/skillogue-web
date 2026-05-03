@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import FavoritesClient from '../src/app/favorites/FavoritesClient';
 import { appClient } from '../src/lib/appClient';
 import { favoritesCopy } from '../src/lib/app-copy';
@@ -65,34 +65,37 @@ describe('FavoritesClient', () => {
   });
 
   it('renders private profile correctly', () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const privateFavorites = [
       { id: '1', first_name: 'John', last_name: 'Doe', is_private: true, created_at: '2023-01-01', profilepassions: [], profile_languages: [] },
-    ];
+    ] as any[];
     render(<FavoritesClient initialFavorites={privateFavorites} />);
     expect(screen.getByText(favoritesCopy.privateProfile)).toBeInTheDocument();
   });
 
   it('removes a favorite when trash icon is clicked', async () => {
     (appClient.rpc as jest.Mock).mockResolvedValueOnce({ data: null, error: null });
-    window.confirm = jest.fn(() => true);
 
     render(<FavoritesClient initialFavorites={mockFavorites} />);
     expect(screen.getByText('John Doe')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTitle(favoritesCopy.removeTitle));
 
-    expect(window.confirm).toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: favoritesCopy.removeTitle }));
+
     await waitFor(() => {
       expect(appClient.rpc).toHaveBeenCalledWith('unsave_profile', { target_id: '1' });
       expect(screen.queryByText('John Doe')).not.toBeInTheDocument();
     });
   });
 
-  it('cancels removal when confirm is rejected', () => {
-    window.confirm = jest.fn(() => false);
-
+  it('cancels removal when the modal is dismissed', async () => {
     render(<FavoritesClient initialFavorites={mockFavorites} />);
     fireEvent.click(screen.getByTitle(favoritesCopy.removeTitle));
+
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
     expect(appClient.rpc).not.toHaveBeenCalled();
     expect(screen.getByText('John Doe')).toBeInTheDocument();
@@ -100,10 +103,12 @@ describe('FavoritesClient', () => {
 
   it('handles remove error', async () => {
     (appClient.rpc as jest.Mock).mockResolvedValueOnce({ error: { message: 'Network error' } });
-    window.confirm = jest.fn(() => true);
 
     render(<FavoritesClient initialFavorites={mockFavorites} />);
     fireEvent.click(screen.getByTitle(favoritesCopy.removeTitle));
+
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: favoritesCopy.removeTitle }));
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith(favoritesCopy.removeError);

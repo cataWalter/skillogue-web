@@ -3,6 +3,7 @@
 import { FormEvent, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { useSignUp } from '@clerk/nextjs/legacy';
 import { AlertCircle, CheckCircle, Loader2, Mail } from 'lucide-react';
 import { authCopy } from '../../../lib/app-copy';
 import FormCard from '../../../components/FormCard';
@@ -11,8 +12,29 @@ import { Button } from '../../../components/Button';
 
 const DEFAULT_MESSAGE = authCopy.resendVerification.defaultMessage;
 
+const getResendErrorMessage = (error: unknown) => {
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'errors' in error &&
+    Array.isArray((error as { errors: Array<{ longMessage?: string; message?: string }> }).errors)
+  ) {
+    const firstError = (error as { errors: Array<{ longMessage?: string; message?: string }> }).errors[0];
+    if (firstError?.longMessage || firstError?.message) {
+      return firstError.longMessage || firstError.message || authCopy.resendVerification.failure;
+    }
+  }
+
+  return authCopy.resendVerification.failure;
+};
+
 const ResendVerificationPage = () => {
   const searchParams = useSearchParams();
+  const { isLoaded, signUp } = useSignUp();
   const [email, setEmail] = useState(searchParams.get('email') ?? '');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -33,27 +55,19 @@ const ResendVerificationPage = () => {
       setStatus('idle');
       setMessage(DEFAULT_MESSAGE);
 
-      const response = await fetch('/api/auth/resend-verification', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
-      });
-      const payload = (await response.json().catch(() => null)) as
-        | { message?: string }
-        | null;
-
-      if (!response.ok) {
-        throw new Error(payload?.message || authCopy.resendVerification.failure);
+      if (!isLoaded || !signUp) {
+        throw new Error(authCopy.resendVerification.failure);
       }
 
+      await signUp.create({ emailAddress: email, password });
+      await signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
+
       setStatus('success');
-      setMessage(payload?.message || authCopy.resendVerification.success);
+      setMessage(authCopy.resendVerification.success);
       setPassword('');
     } catch (error) {
       setStatus('error');
-      setMessage(
-        error instanceof Error ? error.message : authCopy.resendVerification.failure
-      );
+      setMessage(getResendErrorMessage(error));
     } finally {
       setLoading(false);
     }

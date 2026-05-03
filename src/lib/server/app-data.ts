@@ -2,7 +2,7 @@ import { AppDataService } from './app-data-service';
 
 /**
  * Migration shim for app-data.ts
- * This file now delegates to AppDataService which uses Appwrite.
+ * This file now delegates to AppDataService which uses Drizzle over the live libsql/Turso layer.
  * In a full migration, you would update all callers to use AppDataService directly.
  */
 

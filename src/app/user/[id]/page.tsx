@@ -11,6 +11,7 @@ import { MessageSquare, ShieldAlert, UserX, Flag, Ghost, Lock, Heart } from 'luc
 import { appClient } from '../../../lib/appClient';
 import { getProfilePassions, getProfileLanguages } from '@/lib/client/profile-client';
 import { isBlocked as checkIsBlocked, isBlockedBy as checkIsBlockedBy, isSaved as checkIsSaved, blockUser as doBlockUser, unblockUser as doUnblockUser, saveProfile as doSaveProfile, unsaveProfile as doUnsaveProfile } from '@/lib/client/social-client';
+import ConfirmationModal from '../../../components/ConfirmationModal';
 import ReportModal from '../../../components/ReportModal';
 import toast from 'react-hot-toast';
 import { profilePageCopy } from '../../../lib/app-copy';
@@ -34,6 +35,7 @@ const UserProfile: React.FC = () => {
     const [isSaved, setIsSaved] = useState(false);
     const [isBlockedByProfileUser, setIsBlockedByProfileUser] = useState(false);
     const [isReportModalOpen, setReportModalOpen] = useState(false);
+    const [pendingModerationAction, setPendingModerationAction] = useState<'block' | 'unblock' | null>(null);
     const router = useRouter();
 
     const checkBlockStatus = useCallback(async (profileId: string) => {
@@ -84,15 +86,12 @@ const UserProfile: React.FC = () => {
             }
             setProfile(profileData as FullProfile);
             if (currentSession?.user) {
-                appClient.functions.invoke('send-push', {
-                    body: {
-                        receiver_id: profileData.id,
-                        actor_id: currentSession.user.id,
-                        notification_type: 'profile_visit',
-                        title: 'Profile Visit',
-                        body: 'Someone viewed your profile.',
-                        url: `/user/${currentSession.user.id}`,
-                    }
+                appClient.notifications.publish({
+                    receiverId: profileData.id,
+                    type: 'profile_visit',
+                    title: 'Profile Visit',
+                    body: 'Someone viewed your profile.',
+                    url: `/user/${currentSession.user.id}`,
                 }).catch(() => undefined);
             }
 
@@ -117,8 +116,6 @@ const UserProfile: React.FC = () => {
 
     const handleBlock = profile
         ? async () => {
-            if (!confirm(profilePageCopy.user.blockConfirm(profile.first_name ?? ''))) return;
-
             try {
                 const { error } = await doBlockUser(profile.id);
 
@@ -129,14 +126,14 @@ const UserProfile: React.FC = () => {
             } catch (error: unknown) {
                 const message = error instanceof Error ? error.message : profilePageCopy.user.blockError;
                 toast.error(message);
+            } finally {
+                setPendingModerationAction(null);
             }
         }
         : undefined;
 
     const handleUnblock = profile
         ? async () => {
-            if (!confirm(profilePageCopy.user.unblockConfirm(profile.first_name ?? ''))) return;
-
             try {
                 const { error } = await doUnblockUser(profile.id);
 
@@ -146,6 +143,8 @@ const UserProfile: React.FC = () => {
             } catch (error: unknown) {
                 const message = error instanceof Error ? error.message : profilePageCopy.user.unblockError;
                 toast.error(message);
+            } finally {
+                setPendingModerationAction(null);
             }
         }
         : undefined;
@@ -165,14 +164,12 @@ const UserProfile: React.FC = () => {
                 if (!error) {
                     setIsSaved(true);
                     toast.success(profilePageCopy.user.savedToFavorites);
-                    appClient.functions.invoke('send-push', {
-                        body: {
-                            receiver_id: profile.id,
-                            notification_type: 'new_favorite',
-                            title: 'New Favorite',
-                            body: 'Someone saved your profile.',
-                            url: `/user/${session?.user.id}`,
-                        }
+                    appClient.notifications.publish({
+                        receiverId: profile.id,
+                        type: 'new_favorite',
+                        title: 'New Favorite',
+                        body: 'Someone saved your profile.',
+                        url: `/user/${session?.user.id}`,
                     }).catch(() => undefined);
                 } else {
                     toast.error(profilePageCopy.user.saveFavoriteError);
@@ -255,7 +252,7 @@ const UserProfile: React.FC = () => {
                         <Flag size={18} />
                     </button>
                     <button
-                        onClick={handleBlock}
+                        onClick={() => setPendingModerationAction('block')}
                         className="flex items-center gap-2 rounded-xl bg-danger/10 px-4 py-2 text-danger-soft transition-all duration-300 hover:-translate-y-0.5 hover:bg-danger/15"
                         title={profilePageCopy.user.blockUser}
                         aria-label={profilePageCopy.user.blockUser}
@@ -265,7 +262,7 @@ const UserProfile: React.FC = () => {
                 </>
             ) : (
                 <button
-                    onClick={handleUnblock}
+                    onClick={() => setPendingModerationAction('unblock')}
                     className="glass-surface flex items-center gap-2 rounded-xl px-4 py-2 text-foreground transition-all duration-300 hover:-translate-y-0.5 hover:bg-surface-secondary/80"
                     title={profilePageCopy.user.unblockUser}
                 >
@@ -299,11 +296,26 @@ const UserProfile: React.FC = () => {
                     </div>
                 </div>
                 {session?.user && profile && (
-                    <ReportModal
-                        isOpen={isReportModalOpen}
-                        onClose={() => setReportModalOpen(false)}
-                        reportedUserId={profile.id}
-                    />
+                    <>
+                        <ReportModal
+                            isOpen={isReportModalOpen}
+                            onClose={() => setReportModalOpen(false)}
+                            reportedUserId={profile.id}
+                        />
+                        <ConfirmationModal
+                            isOpen={pendingModerationAction !== null}
+                            onClose={() => setPendingModerationAction(null)}
+                            onConfirm={() => void (pendingModerationAction === 'block' ? handleBlock?.() : handleUnblock?.())}
+                            title={pendingModerationAction === 'block' ? profilePageCopy.user.blockUser : profilePageCopy.user.unblockUser}
+                            description={
+                                pendingModerationAction === 'block'
+                                    ? profilePageCopy.user.blockConfirm(profile.first_name ?? '')
+                                    : profilePageCopy.user.unblockConfirm(profile.first_name ?? '')
+                            }
+                            confirmLabel={pendingModerationAction === 'block' ? profilePageCopy.user.blockUser : profilePageCopy.user.unblock}
+                            confirmTone="danger"
+                        />
+                    </>
                 )}
             </div>
         );
@@ -321,11 +333,26 @@ const UserProfile: React.FC = () => {
             </div>
 
             {session?.user && profile && (
-                <ReportModal
-                    isOpen={isReportModalOpen}
-                    onClose={() => setReportModalOpen(false)}
-                    reportedUserId={profile.id}
-                />
+                <>
+                    <ReportModal
+                        isOpen={isReportModalOpen}
+                        onClose={() => setReportModalOpen(false)}
+                        reportedUserId={profile.id}
+                    />
+                    <ConfirmationModal
+                        isOpen={pendingModerationAction !== null}
+                        onClose={() => setPendingModerationAction(null)}
+                        onConfirm={() => void (pendingModerationAction === 'block' ? handleBlock?.() : handleUnblock?.())}
+                        title={pendingModerationAction === 'block' ? profilePageCopy.user.blockUser : profilePageCopy.user.unblockUser}
+                        description={
+                            pendingModerationAction === 'block'
+                                ? profilePageCopy.user.blockConfirm(profile.first_name ?? '')
+                                : profilePageCopy.user.unblockConfirm(profile.first_name ?? '')
+                        }
+                        confirmLabel={pendingModerationAction === 'block' ? profilePageCopy.user.blockUser : profilePageCopy.user.unblock}
+                        confirmTone="danger"
+                    />
+                </>
             )}
         </main>
     );

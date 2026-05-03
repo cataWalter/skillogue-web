@@ -14,6 +14,7 @@ const ForgotPassword: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
   const { resetPassword } = useAuth();
   const router = useRouter();
 
@@ -23,11 +24,12 @@ const ForgotPassword: React.FC = () => {
 
     try {
       setLoading(true);
+      setErrorMessage('');
       await resetPassword(email);
       setSubmitted(true);
     } catch (error) {
       console.error('Password reset error:', error);
-      alert(error instanceof Error ? error.message : authCopy.forgotPassword.failure);
+      setErrorMessage(error instanceof Error ? error.message : authCopy.forgotPassword.failure);
     } finally {
       setLoading(false);
     }
@@ -55,6 +57,12 @@ const ForgotPassword: React.FC = () => {
   return (
     <FormCard title={authCopy.forgotPassword.title} subtitle={authCopy.forgotPassword.subtitle}>
       <form onSubmit={handleSubmit} className="space-y-6">
+        {errorMessage ? (
+          <div className="rounded-2xl border border-danger/25 bg-danger/10 px-4 py-3 text-sm text-danger-soft" role="alert">
+            {errorMessage}
+          </div>
+        ) : null}
+
         <Input
           id="email"
           type="email"

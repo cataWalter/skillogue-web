@@ -1,14 +1,6 @@
 'use client';
 
-import { Client as AppwriteBrowserClient } from 'appwrite';
 import { useEffect, useState } from 'react';
-import {
-  getAppwriteCollectionId,
-  getAppwriteDatabaseId,
-  getAppwriteEndpoint,
-  getAppwriteProjectId,
-  isAppwritePublicConfigReady,
-} from '@/lib/appwrite/config';
 
 type CompatError = {
   message: string;
@@ -50,6 +42,22 @@ type QueryResponse<T = any> = {
   data: T;
   error: CompatError | null;
 };
+
+type ChangeHandlerConfig = {
+  event?: string;
+  table?: string;
+  filter?: string;
+};
+
+type ChangePayloadRow = {
+  id?: string | number;
+  created_at?: string;
+  [key: string]: any;
+};
+
+const CHANGE_POLL_INTERVAL_MS = 5000;
+const CHANGE_POLL_LIMIT = 25;
+const MAX_TRACKED_CHANGE_IDS = 100;
 
 const parseResponse = async (response: Response) => {
   try {
@@ -114,66 +122,74 @@ const fetchSession = async () => {
   };
 };
 
-let realtimeClient: AppwriteBrowserClient | null = null;
-
-const getRealtimeClient = () => {
-  if (typeof window === 'undefined' || !isAppwritePublicConfigReady()) {
+const parseEqChangeFilter = (filter?: string): CollectionFilter | null => {
+  if (typeof filter !== 'string' || filter.length === 0) {
     return null;
   }
 
-  if (!realtimeClient) {
-    realtimeClient = new AppwriteBrowserClient()
-      .setEndpoint(getAppwriteEndpoint())
-      .setProject(getAppwriteProjectId());
+  const match = filter.match(/^([^=]+)=eq\.(.+)$/);
+
+  if (!match) {
+    return null;
   }
 
-  return realtimeClient;
+  const [, column, value] = match;
+
+  return { type: 'eq', column, value };
 };
 
-const normalizeRealtimePayload = (payload: any) => {
-  if (!payload || typeof payload !== 'object') {
-    return payload;
+const getChangeRowId = (row: ChangePayloadRow) => {
+  if (typeof row.id === 'string' || typeof row.id === 'number') {
+    return String(row.id);
   }
 
-  const normalized = { ...payload };
-
-  if (!normalized.id && typeof normalized.$id === 'string') {
-    normalized.id = normalized.$id;
-  }
-
-  if (!normalized.created_at && typeof normalized.$createdAt === 'string') {
-    normalized.created_at = normalized.$createdAt;
-  }
-
-  return normalized;
+  return null;
 };
 
-const matchesRealtimeFilter = (payload: Record<string, any>, filter?: string) => {
-  if (!filter) {
-    return true;
+const fetchChangeRows = async (table: string, filter?: string) => {
+  const filters: CollectionFilter[] = [];
+  const parsedFilter = parseEqChangeFilter(filter);
+
+  if (parsedFilter) {
+    filters.push(parsedFilter);
   }
 
-  const [column, matcher] = filter.split('=eq.');
+  const response = await fetch(`/api/internal/collection/${encodeURIComponent(table)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'select',
+      filters,
+      order: { column: 'created_at', ascending: false },
+      limit: CHANGE_POLL_LIMIT,
+    }),
+  });
 
-  if (!column || matcher === undefined) {
-    return true;
+  const result = await toCompatResponse<ChangePayloadRow[]>(response);
+
+  if (result.error) {
+    return [];
   }
 
-  return String(payload[column]) === matcher;
+  return Array.isArray(result.data) ? result.data : [];
 };
 
 class CompatChannel {
   private readonly name: string;
   private readonly changeHandlers: Array<{
-    config: { event?: string; table?: string; filter?: string };
+    config: ChangeHandlerConfig;
     callback: (payload: { new: any }) => void;
   }> = [];
   private readonly presenceHandlers: Array<() => void> = [];
   private readonly unsubscribeCallbacks: Array<() => void> = [];
   private readonly trackedPresence: Record<string, any[]> = {};
+  private readonly trackedChangeIds = new Map<string, string[]>();
   private trackedPresenceUserId?: string;
   private presenceSyncIntervalId: number | null = null;
   private presenceHeartbeatIntervalId: number | null = null;
+  private changePollIntervalId: number | null = null;
+  private changeBootstrapPromise: Promise<void> | null = null;
+  private changePollingPromise: Promise<void> | null = null;
 
   constructor(name: string) {
     this.name = name;
@@ -242,6 +258,101 @@ class CompatChannel {
     }, 30000);
   }
 
+  private getChangeKey(config: ChangeHandlerConfig) {
+    return [config.table ?? '', config.filter ?? '', config.event ?? ''].join(':');
+  }
+
+  private rememberTrackedChangeIds(key: string, rows: ChangePayloadRow[]) {
+    const nextIds = rows
+      .map((row) => getChangeRowId(row))
+      .filter((value): value is string => value !== null);
+    const currentIds = this.trackedChangeIds.get(key) ?? [];
+    const mergedIds = Array.from(new Set([...nextIds, ...currentIds])).slice(
+      0,
+      MAX_TRACKED_CHANGE_IDS
+    );
+
+    this.trackedChangeIds.set(key, mergedIds);
+  }
+
+  private async bootstrapChangeHandlers() {
+    for (const handler of this.changeHandlers) {
+      if (handler.config.event !== 'INSERT' || !handler.config.table) {
+        continue;
+      }
+
+      const key = this.getChangeKey(handler.config);
+
+      if (this.trackedChangeIds.has(key)) {
+        continue;
+      }
+
+      const rows = await fetchChangeRows(handler.config.table, handler.config.filter);
+      this.rememberTrackedChangeIds(key, rows);
+    }
+  }
+
+  private ensureChangePolling() {
+    if (typeof window === 'undefined' || this.changeHandlers.length === 0) {
+      return;
+    }
+
+    if (this.changeBootstrapPromise || this.changePollIntervalId !== null) {
+      return;
+    }
+
+    this.changeBootstrapPromise = this.bootstrapChangeHandlers().finally(() => {
+      this.changeBootstrapPromise = null;
+
+      if (this.changePollIntervalId === null) {
+        this.changePollIntervalId = window.setInterval(() => {
+          void this.pollChangeHandlers();
+        }, CHANGE_POLL_INTERVAL_MS);
+      }
+    });
+  }
+
+  private async pollChangeHandlers() {
+    if (this.changeBootstrapPromise) {
+      await this.changeBootstrapPromise;
+    }
+
+    if (this.changePollingPromise) {
+      await this.changePollingPromise;
+      return;
+    }
+
+    this.changePollingPromise = (async () => {
+      for (const handler of this.changeHandlers) {
+        if (handler.config.event !== 'INSERT' || !handler.config.table) {
+          continue;
+        }
+
+        const key = this.getChangeKey(handler.config);
+        const seenIds = this.trackedChangeIds.get(key) ?? [];
+        const rows = await fetchChangeRows(handler.config.table, handler.config.filter);
+        const unseenRows = rows
+          .filter((row) => {
+            const rowId = getChangeRowId(row);
+            return rowId !== null && !seenIds.includes(rowId);
+          })
+          .reverse();
+
+        this.rememberTrackedChangeIds(key, rows);
+
+        for (const row of unseenRows) {
+          handler.callback({ new: row });
+        }
+      }
+    })();
+
+    try {
+      await this.changePollingPromise;
+    } finally {
+      this.changePollingPromise = null;
+    }
+  }
+
   on(
     eventType: 'postgres_changes' | 'presence',
     config: Record<string, any>,
@@ -266,53 +377,14 @@ class CompatChannel {
   }
 
   subscribe(callback?: (status: string) => void) {
-    const client = getRealtimeClient();
-    const channels = Array.from(
-      new Set(
-        this.changeHandlers
-          .map((handler) => {
-            if (!handler.config.table) {
-              return null;
-            }
-
-            return `databases.${getAppwriteDatabaseId()}.collections.${getAppwriteCollectionId(handler.config.table)}.documents`;
-          })
-          .filter(Boolean)
-      )
-    ) as string[];
-
-    if (client && channels.length) {
-      const unsubscribe = (client as any).subscribe(channels, (event: any) => {
-        const payload = normalizeRealtimePayload(event?.payload ?? {});
-        const joinedEvents = Array.isArray(event?.events) ? event.events.join(' ') : '';
-
-        for (const handler of this.changeHandlers) {
-          if (handler.config.event === 'INSERT' && !joinedEvents.includes('.create')) {
-            continue;
-          }
-
-          if (handler.config.event === 'UPDATE' && !joinedEvents.includes('.update')) {
-            continue;
-          }
-
-          if (handler.config.event === 'DELETE' && !joinedEvents.includes('.delete')) {
-            continue;
-          }
-
-          if (!matchesRealtimeFilter(payload, handler.config.filter)) {
-            continue;
-          }
-
-          handler.callback({ new: payload });
-        }
-      });
-
-      if (typeof unsubscribe === 'function') {
-        this.unsubscribeCallbacks.push(unsubscribe);
-      }
-    }
+    // Change events are synthesized via short polling against internal collection routes.
+    // Presence polling (for online-users) continues to work via the RPC endpoint.
 
     queueMicrotask(() => callback?.('SUBSCRIBED'));
+
+    if (this.changeHandlers.length) {
+      this.ensureChangePolling();
+    }
 
     if (this.presenceHandlers.length) {
       if (this.name === 'online-users') {
@@ -362,6 +434,11 @@ class CompatChannel {
   }
 
   unsubscribe() {
+    if (this.changePollIntervalId !== null) {
+      window.clearInterval(this.changePollIntervalId);
+      this.changePollIntervalId = null;
+    }
+
     if (this.presenceSyncIntervalId !== null) {
       window.clearInterval(this.presenceSyncIntervalId);
       this.presenceSyncIntervalId = null;
@@ -382,6 +459,7 @@ class CompatChannel {
       callback();
     }
     this.unsubscribeCallbacks.length = 0;
+    this.trackedChangeIds.clear();
   }
 }
 
@@ -548,48 +626,10 @@ export const appClient = {
         error,
       };
     },
-    async signInWithPassword(credentials: { email: string; password: string }) {
-      const response = await fetch('/api/auth/sign-in/email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(credentials),
-      });
-      const payload = await parseResponse(response);
-
-      if (!response.ok) {
-        return {
-          data: null,
-          error: buildError(payload?.message || 'Failed to sign in.'),
-        };
-      }
-
-      return {
-        data: payload,
-        error: null,
-      };
-    },
-    async signUp(credentials: { email: string; password: string }) {
-      const response = await fetch('/api/auth/sign-up/email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(credentials),
-      });
-      const payload = await parseResponse(response);
-
-      if (!response.ok) {
-        return {
-          data: null,
-          error: buildError(payload?.message || 'Failed to sign up.'),
-        };
-      }
-
-      return {
-        data: payload,
-        error: null,
-      };
-    },
     async signOut() {
-      await fetch('/api/auth/sign-out', { method: 'POST' });
+      if (typeof window !== 'undefined' && (window as any).Clerk) {
+        await (window as any).Clerk.signOut();
+      }
       return { error: null };
     },
   },
@@ -599,20 +639,28 @@ export const appClient = {
   async rpc<T = any>(name: string, args?: Record<string, any>) {
     return callInternalRpc<T>(name, args);
   },
-  functions: {
-    async invoke(name: string, options?: { body?: Record<string, any> }) {
-      const response = await fetch(`/api/internal/function/${encodeURIComponent(name)}`, {
+  notifications: {
+    async publish(payload: {
+      receiverId: string;
+      type: string;
+      title: string;
+      body?: string;
+      url?: string;
+    }) {
+      const response = await fetch('/api/internal/notifications', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ body: options?.body ?? {} }),
+        body: JSON.stringify(payload),
       });
-      const payload = await parseResponse(response);
+      const responsePayload = await parseResponse(response);
 
       if (!response.ok) {
-        throw new Error(payload?.message || 'Failed to invoke function.');
+        throw new Error(
+          responsePayload?.message || responsePayload?.error || 'Failed to publish notification.'
+        );
       }
 
-      return payload;
+      return responsePayload;
     },
   },
   channel(name: string) {
@@ -624,6 +672,8 @@ export const appClient = {
 } as const;
 
 export const handleSignOut = async () => {
-  await appClient.auth.signOut();
+  if (typeof window !== 'undefined' && (window as any).Clerk) {
+    await (window as any).Clerk.signOut();
+  }
   window.location.href = '/login';
 };

@@ -1,18 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getCurrentUserFromRequest } from '@/lib/server/current-user';
 import { AppDataService } from '@/lib/server/app-data-service';
+import { getPushConfigurationStatus } from '@/lib/server/push-delivery';
 
 export async function GET() {
-  const publicKey =
-    process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ??
-    process.env.NEXT_PUBLIC_VAPID_KEY ??
-    process.env.VAPID_PUBLIC_KEY;
+  const { publicKey, deliveryConfigured, subject, missingKeys } = getPushConfigurationStatus();
 
   if (!publicKey) {
-    return NextResponse.json({ error: 'Missing VAPID public key' }, { status: 500 });
+    return NextResponse.json(
+      { error: 'Missing VAPID public key', deliveryConfigured, subject, missingKeys },
+      { status: 500 }
+    );
   }
 
-  return NextResponse.json({ publicKey });
+  return NextResponse.json({ publicKey, deliveryConfigured, subject, missingKeys });
 }
 
 export async function POST(request: NextRequest) {

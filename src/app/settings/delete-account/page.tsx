@@ -27,7 +27,7 @@ const DeleteAccount: React.FC = () => {
     /**
      * Handles the account deletion process.
      * It validates the user's confirmation, deletes the local profile graph,
-     * removes the Appwrite account on the backend, and redirects them.
+        * removes the Clerk account on the backend, and redirects them.
      */
     const handleDeleteAccount = async () => {
         if (confirmationText !== settingsCopy.deleteAccount.confirmPlaceholder) {

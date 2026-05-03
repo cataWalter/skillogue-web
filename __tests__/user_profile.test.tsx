@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import UserProfile from '../src/app/user/[id]/page';
 import { appClient } from '../src/lib/appClient';
 import '@testing-library/jest-dom';
@@ -72,8 +72,8 @@ jest.mock('../src/lib/appClient', () => ({
       })),
     })),
     rpc: jest.fn(),
-    functions: {
-      invoke: jest.fn().mockResolvedValue({}),
+    notifications: {
+      publish: jest.fn().mockResolvedValue({}),
     },
   },
 }));
@@ -187,26 +187,27 @@ describe('UserProfile', () => {
   });
 
   it('handles blocking a user', async () => {
-    window.confirm = jest.fn(() => true);
     await renderLoadedUserProfilePage();
 
     expect(screen.getByTitle('Block User')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTitle('Block User'));
 
-    expect(window.confirm).toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Block User' }));
+
     await waitFor(() => {
       expect(appClient.rpc).toHaveBeenCalledWith('block_user', { target_id: 'user-123' });
     });
   });
 
-  it('cancels blocking a user when confirmation is declined', async () => {
-    window.confirm = jest.fn(() => false);
-
+  it('cancels blocking a user when the modal is dismissed', async () => {
     await renderLoadedUserProfilePage();
     fireEvent.click(screen.getByTitle('Block User'));
 
-    expect(window.confirm).toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
     expect(appClient.rpc).not.toHaveBeenCalledWith('block_user', expect.anything());
   });
 
@@ -230,12 +231,12 @@ describe('UserProfile', () => {
       return Promise.resolve({ data: null, error: null });
     });
 
-    window.confirm = jest.fn(() => true);
-
     await renderLoadedUserProfilePage();
 
     const blockButton = screen.getByTitle('Block User');
     fireEvent.click(blockButton);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Block User' }));
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith('Error blocking user');
@@ -250,10 +251,10 @@ describe('UserProfile', () => {
       return Promise.resolve({ data: null, error: null });
     });
 
-    window.confirm = jest.fn(() => true);
-
     await renderLoadedUserProfilePage();
     fireEvent.click(screen.getByTitle('Block User'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Block User' }));
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith('Block failed');
@@ -268,12 +269,12 @@ describe('UserProfile', () => {
       return Promise.resolve({ data: null, error: null });
     });
 
-    window.confirm = jest.fn(() => true);
-
     await renderLoadedUserProfilePage();
 
     const unblockButton = screen.getByTitle('Unblock User');
     fireEvent.click(unblockButton);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Unblock' }));
 
     await waitFor(() => {
       expect(toast.success).toHaveBeenCalledWith('User unblocked');
@@ -377,12 +378,12 @@ describe('UserProfile', () => {
       return Promise.resolve({ data: null, error: null });
     });
 
-    window.confirm = jest.fn(() => true);
-
     await renderLoadedUserProfilePage();
 
     const unblockButton = screen.getByTitle('Unblock User');
     fireEvent.click(unblockButton);
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Unblock' }));
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith('Error unblocking user');
@@ -397,10 +398,10 @@ describe('UserProfile', () => {
       return Promise.resolve({ data: null, error: null });
     });
 
-    window.confirm = jest.fn(() => true);
-
     await renderLoadedUserProfilePage();
     fireEvent.click(screen.getByTitle('Unblock User'));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Unblock' }));
 
     await waitFor(() => {
       expect(toast.error).toHaveBeenCalledWith('Unblock failed');
@@ -532,14 +533,15 @@ describe('UserProfile', () => {
       if (fn === 'is_blocked') return Promise.resolve({ data: true, error: null });
       return Promise.resolve({ data: null, error: null });
     });
-    window.confirm = jest.fn(() => false);
 
     await renderLoadedUserProfilePage();
 
     const unblockButton = screen.getByTitle('Unblock User');
     fireEvent.click(unblockButton);
 
-    expect(window.confirm).toHaveBeenCalled();
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
     expect(appClient.rpc).not.toHaveBeenCalledWith('unblock_user', expect.anything());
   });
 

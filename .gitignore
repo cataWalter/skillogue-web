@@ -41,7 +41,6 @@ test-results/
 .neon
 .jest-migration-results.json
 test_results.json
-brevo-login-snapshot.md
 lighthouse-live-desktop.json
 lighthouse-live-mobile.json
 
@@ -49,8 +48,20 @@ lighthouse-live-mobile.json
 .tmp/
 *.out
 *-live.png
-test-appwrite-*.js
 playwright-run.js
 
 # Local Netlify folder
 .netlify
+.wrangler/
+
+# Misc caches and build artifacts
+dist/
+.cache/
+.parcel-cache/
+.turbo/
+.eslintcache
+.pnp.cjs
+.pnp.loader.mjs
+.pnpm-debug.log*
+.v8-coverage/
+.repl_history

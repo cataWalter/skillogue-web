@@ -14,6 +14,7 @@ import {
     Trash2
 } from 'lucide-react';
 import Avatar from '../../components/Avatar';
+import ConfirmationModal from '../../components/ConfirmationModal';
 import toast from 'react-hot-toast';
 import { getDisplayBio, getDisplayGender, getDisplayLocation, getDisplayName } from '../../lib/profile-display';
 import { commonLabels, favoritesCopy, profileCopy } from '../../lib/app-copy';
@@ -179,16 +180,22 @@ interface FavoritesClientProps {
 
 export default function FavoritesClient({ initialFavorites }: FavoritesClientProps) {
     const [favorites, setFavorites] = useState<SearchResult[]>(initialFavorites);
+    const [pendingRemoval, setPendingRemoval] = useState<SearchResult | null>(null);
 
-    const handleRemove = async (id: string) => {
-        if (!confirm(favoritesCopy.removeConfirm)) return;
-        const { error } = await appClient.rpc('unsave_profile', { target_id: id });
+    const handleRemove = async () => {
+        if (!pendingRemoval) {
+            return;
+        }
+
+        const { error } = await appClient.rpc('unsave_profile', { target_id: pendingRemoval.id });
         if (!error) {
-            setFavorites(prev => prev.filter(f => f.id !== id));
+            setFavorites(prev => prev.filter(f => f.id !== pendingRemoval.id));
             toast.success(favoritesCopy.removeSuccess);
         } else {
             toast.error(favoritesCopy.removeError);
         }
+
+        setPendingRemoval(null);
     };
 
     return (
@@ -215,10 +222,19 @@ export default function FavoritesClient({ initialFavorites }: FavoritesClientPro
             ) : (
                 <div className="grid grid-cols-1 gap-6">
                     {favorites.map(user => (
-                        <FavoriteCard key={user.id} user={user} onRemove={handleRemove} />
+                        <FavoriteCard key={user.id} user={user} onRemove={() => setPendingRemoval(user)} />
                     ))}
                 </div>
             )}
+            <ConfirmationModal
+                isOpen={pendingRemoval !== null}
+                onClose={() => setPendingRemoval(null)}
+                onConfirm={() => void handleRemove()}
+                title={favoritesCopy.removeTitle}
+                description={favoritesCopy.removeConfirm}
+                confirmLabel={favoritesCopy.removeTitle}
+                confirmTone="danger"
+            />
         </div>
     );
 }

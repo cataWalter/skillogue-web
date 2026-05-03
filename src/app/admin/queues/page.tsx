@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { toast } from 'react-hot-toast';
+import ConfirmationModal from '@/components/ConfirmationModal';
 import type { AdminDashboardSnapshot, AdminSystemControls } from '@/lib/admin-dashboard';
 import { DEFAULT_ADMIN_SYSTEM_CONTROLS } from '@/lib/admin-dashboard';
 import {
@@ -20,6 +21,14 @@ import {
     createLastUpdatedLabel,
 } from '../_shared';
 
+type QueueConfirmationRequest = {
+    title: string;
+    description: string;
+    confirmLabel: string;
+    confirmTone: 'info' | 'success' | 'danger';
+    action: () => Promise<void>;
+};
+
 export default function AdminQueuesPage() {
     const [dashboard, setDashboard] = useState<AdminDashboardSnapshot | null>(null);
     const [settings, setSettings] = useState<AdminSystemControls>(DEFAULT_ADMIN_SYSTEM_CONTROLS);
@@ -28,6 +37,7 @@ export default function AdminQueuesPage() {
     const [reloadKey, setReloadKey] = useState(0);
     const [error, setError] = useState<string | null>(null);
     const [queuePendingKey, setQueuePendingKey] = useState<string | null>(null);
+    const [pendingConfirmation, setPendingConfirmation] = useState<QueueConfirmationRequest | null>(null);
 
     useEffect(() => {
         const loadDashboard = async () => {
@@ -53,49 +63,53 @@ export default function AdminQueuesPage() {
         setReloadKey((current) => current + 1);
     };
 
-    const handleReportUpdate = async (reportId: string, status: 'reviewed' | 'resolved') => {
+    const handleReportUpdate = (reportId: string, status: 'reviewed' | 'resolved') => {
         const confirmationMessage =
             status === 'resolved'
                 ? adminCopy.dashboard.confirmations.resolveReport
                 : adminCopy.dashboard.confirmations.reviewReport;
 
-        if (!window.confirm(confirmationMessage)) {
-            return;
-        }
+        setPendingConfirmation({
+            title: status === 'resolved' ? adminCopy.dashboard.resolve : adminCopy.dashboard.review,
+            description: confirmationMessage,
+            confirmLabel: status === 'resolved' ? adminCopy.dashboard.resolve : adminCopy.dashboard.review,
+            confirmTone: status === 'resolved' ? 'success' : 'info',
+            action: async () => {
+                setQueuePendingKey(`report-${reportId}`);
 
-        setQueuePendingKey(`report-${reportId}`);
+                try {
+                    await fetchJson(`/api/admin/reports/${reportId}`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ status }),
+                    });
 
-        try {
-            await fetchJson(`/api/admin/reports/${reportId}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status }),
-            });
-
-            const current = dashboard as AdminDashboardSnapshot;
-            setDashboard({
-                ...current,
-                queues: {
-                    ...current.queues,
-                    reports: current.queues.reports.filter((r) => r.id !== reportId),
-                },
-                quickActions: {
-                    ...current.quickActions,
-                    pendingReports: Math.max(current.quickActions.pendingReports - 1, 0),
-                    totalQueueItems: Math.max(current.quickActions.totalQueueItems - 1, 0),
-                },
-            });
-            toast.success(adminCopy.dashboard.actionMessages.reportUpdated);
-            refreshDashboard();
-        } catch (updateError) {
-            console.error('Error updating report:', updateError);
-            toast.error(updateError instanceof Error ? updateError.message : 'Failed to update report.');
-        } finally {
-            setQueuePendingKey(null);
-        }
+                    const current = dashboard as AdminDashboardSnapshot;
+                    setDashboard({
+                        ...current,
+                        queues: {
+                            ...current.queues,
+                            reports: current.queues.reports.filter((r) => r.id !== reportId),
+                        },
+                        quickActions: {
+                            ...current.quickActions,
+                            pendingReports: Math.max(current.quickActions.pendingReports - 1, 0),
+                            totalQueueItems: Math.max(current.quickActions.totalQueueItems - 1, 0),
+                        },
+                    });
+                    toast.success(adminCopy.dashboard.actionMessages.reportUpdated);
+                    refreshDashboard();
+                } catch (updateError) {
+                    console.error('Error updating report:', updateError);
+                    toast.error(updateError instanceof Error ? updateError.message : 'Failed to update report.');
+                } finally {
+                    setQueuePendingKey(null);
+                }
+            },
+        });
     };
 
-    const handleVerificationUpdate = async (
+    const handleVerificationUpdate = (
         requestId: string,
         userId: string,
         status: 'approved' | 'rejected'
@@ -105,47 +119,61 @@ export default function AdminQueuesPage() {
                 ? adminCopy.dashboard.confirmations.approveVerification
                 : adminCopy.dashboard.confirmations.rejectVerification;
 
-        if (!window.confirm(confirmationMessage)) {
+        setPendingConfirmation({
+            title: status === 'approved' ? adminCopy.dashboard.approve : adminCopy.dashboard.reject,
+            description: confirmationMessage,
+            confirmLabel: status === 'approved' ? adminCopy.dashboard.approve : adminCopy.dashboard.reject,
+            confirmTone: status === 'approved' ? 'success' : 'danger',
+            action: async () => {
+                setQueuePendingKey(`verification-${requestId}`);
+
+                try {
+                    await fetchJson(`/api/admin/verification/${requestId}`, {
+                        method: 'PATCH',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ status, userId }),
+                    });
+
+                    const current = dashboard as AdminDashboardSnapshot;
+                    setDashboard({
+                        ...current,
+                        queues: {
+                            ...current.queues,
+                            verificationRequests: current.queues.verificationRequests.filter(
+                                (r) => r.id !== requestId
+                            ),
+                        },
+                        quickActions: {
+                            ...current.quickActions,
+                            pendingVerificationRequests: Math.max(
+                                current.quickActions.pendingVerificationRequests - 1,
+                                0
+                            ),
+                            totalQueueItems: Math.max(current.quickActions.totalQueueItems - 1, 0),
+                        },
+                    });
+                    toast.success(adminCopy.dashboard.actionMessages.verificationUpdated);
+                    refreshDashboard();
+                } catch (updateError) {
+                    console.error('Error updating verification request:', updateError);
+                    toast.error(
+                        updateError instanceof Error ? updateError.message : 'Failed to update verification request.'
+                    );
+                } finally {
+                    setQueuePendingKey(null);
+                }
+            },
+        });
+    };
+
+    const confirmPendingAction = async () => {
+        if (!pendingConfirmation) {
             return;
         }
 
-        setQueuePendingKey(`verification-${requestId}`);
-
-        try {
-            await fetchJson(`/api/admin/verification/${requestId}`, {
-                method: 'PATCH',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ status, userId }),
-            });
-
-            const current = dashboard as AdminDashboardSnapshot;
-            setDashboard({
-                ...current,
-                queues: {
-                    ...current.queues,
-                    verificationRequests: current.queues.verificationRequests.filter(
-                        (r) => r.id !== requestId
-                    ),
-                },
-                quickActions: {
-                    ...current.quickActions,
-                    pendingVerificationRequests: Math.max(
-                        current.quickActions.pendingVerificationRequests - 1,
-                        0
-                    ),
-                    totalQueueItems: Math.max(current.quickActions.totalQueueItems - 1, 0),
-                },
-            });
-            toast.success(adminCopy.dashboard.actionMessages.verificationUpdated);
-            refreshDashboard();
-        } catch (updateError) {
-            console.error('Error updating verification request:', updateError);
-            toast.error(
-                updateError instanceof Error ? updateError.message : 'Failed to update verification request.'
-            );
-        } finally {
-            setQueuePendingKey(null);
-        }
+        const action = pendingConfirmation.action;
+        setPendingConfirmation(null);
+        await action();
     };
 
     if (loading) {
@@ -338,6 +366,15 @@ export default function AdminQueuesPage() {
                     </div>
                 </div>
             </PanelShell>
+            <ConfirmationModal
+                isOpen={pendingConfirmation !== null}
+                onClose={() => setPendingConfirmation(null)}
+                onConfirm={() => void confirmPendingAction()}
+                title={pendingConfirmation?.title ?? ''}
+                description={pendingConfirmation?.description ?? ''}
+                confirmLabel={pendingConfirmation?.confirmLabel}
+                confirmTone={pendingConfirmation?.confirmTone ?? 'info'}
+            />
         </div>
     );
 }

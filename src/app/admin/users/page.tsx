@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import { FileSearch } from 'lucide-react';
 import { toast } from 'react-hot-toast';
+import ConfirmationModal from '@/components/ConfirmationModal';
 import type { AdminUserInvestigation, AdminUserSearchResult } from '@/lib/admin-dashboard';
 import {
     PanelShell,
@@ -20,6 +21,14 @@ import {
     createLastUpdatedLabel,
 } from '../_shared';
 
+type UserActionConfirmation = {
+    title: string;
+    description: string;
+    confirmLabel: string;
+    confirmTone: 'info' | 'success' | 'danger' | 'warning';
+    action: () => Promise<void>;
+};
+
 export default function AdminUsersPage() {
     const [userQuery, setUserQuery] = useState('');
     const [userResults, setUserResults] = useState<AdminUserSearchResult[]>([]);
@@ -34,6 +43,7 @@ export default function AdminUsersPage() {
     const [messageDraft, setMessageDraft] = useState('');
     const [notificationTitle, setNotificationTitle] = useState('');
     const [notificationBody, setNotificationBody] = useState('');
+    const [pendingConfirmation, setPendingConfirmation] = useState<UserActionConfirmation | null>(null);
 
     const selectedUserName =
         investigation?.user.displayName ??
@@ -107,13 +117,8 @@ export default function AdminUsersPage() {
     const runUserAction = async (
         userId: string,
         payload: { action: string } & Record<string, unknown>,
-        confirmationMessage: string,
         successMessage: string
     ) => {
-        if (!window.confirm(confirmationMessage)) {
-            return;
-        }
-
         setActionPending(payload.action);
 
         try {
@@ -143,6 +148,20 @@ export default function AdminUsersPage() {
         } finally {
             setActionPending(null);
         }
+    };
+
+    const confirmUserAction = (request: UserActionConfirmation) => {
+        setPendingConfirmation(request);
+    };
+
+    const runPendingConfirmation = async () => {
+        if (!pendingConfirmation) {
+            return;
+        }
+
+        const action = pendingConfirmation.action;
+        setPendingConfirmation(null);
+        await action();
     };
 
     return (
@@ -255,17 +274,27 @@ export default function AdminUsersPage() {
                                                 type="button"
                                                 disabled={actionPending === 'toggle-verification'}
                                                 onClick={() =>
-                                                    void runUserAction(
-                                                        investigation.user.id,
-                                                        {
-                                                            action: 'toggle-verification',
-                                                            verified: !investigation.user.verified,
-                                                        },
-                                                        investigation.user.verified
+                                                    confirmUserAction({
+                                                        title: investigation.user.verified
+                                                            ? adminCopy.dashboard.toggleUnverified
+                                                            : adminCopy.dashboard.toggleVerified,
+                                                        description: investigation.user.verified
                                                             ? adminCopy.dashboard.confirmations.removeVerified(selectedUserName)
                                                             : adminCopy.dashboard.confirmations.markVerified(selectedUserName),
-                                                        adminCopy.dashboard.actionMessages.verificationToggled
-                                                    )
+                                                        confirmLabel: investigation.user.verified
+                                                            ? adminCopy.dashboard.toggleUnverified
+                                                            : adminCopy.dashboard.toggleVerified,
+                                                        confirmTone: 'info',
+                                                        action: () =>
+                                                            runUserAction(
+                                                                investigation.user.id,
+                                                                {
+                                                                    action: 'toggle-verification',
+                                                                    verified: !investigation.user.verified,
+                                                                },
+                                                                adminCopy.dashboard.actionMessages.verificationToggled
+                                                            ),
+                                                    })
                                                 }
                                                 className="rounded-full border border-info/30 px-3 py-1.5 text-sm text-info-soft hover:bg-info/10 disabled:cursor-not-allowed disabled:opacity-60"
                                             >
@@ -277,17 +306,27 @@ export default function AdminUsersPage() {
                                                 type="button"
                                                 disabled={actionPending === 'toggle-follow-up'}
                                                 onClick={() =>
-                                                    void runUserAction(
-                                                        investigation.user.id,
-                                                        {
-                                                            action: 'toggle-follow-up',
-                                                            followUp: !investigation.user.flaggedForFollowUp,
-                                                        },
-                                                        investigation.user.flaggedForFollowUp
+                                                    confirmUserAction({
+                                                        title: investigation.user.flaggedForFollowUp
+                                                            ? adminCopy.dashboard.clearFollowUp
+                                                            : adminCopy.dashboard.markFollowUp,
+                                                        description: investigation.user.flaggedForFollowUp
                                                             ? adminCopy.dashboard.confirmations.clearFollowUp(selectedUserName)
                                                             : adminCopy.dashboard.confirmations.markFollowUp(selectedUserName),
-                                                        adminCopy.dashboard.actionMessages.followUpUpdated
-                                                    )
+                                                        confirmLabel: investigation.user.flaggedForFollowUp
+                                                            ? adminCopy.dashboard.clearFollowUp
+                                                            : adminCopy.dashboard.markFollowUp,
+                                                        confirmTone: 'warning',
+                                                        action: () =>
+                                                            runUserAction(
+                                                                investigation.user.id,
+                                                                {
+                                                                    action: 'toggle-follow-up',
+                                                                    followUp: !investigation.user.flaggedForFollowUp,
+                                                                },
+                                                                adminCopy.dashboard.actionMessages.followUpUpdated
+                                                            ),
+                                                    })
                                                 }
                                                 className="rounded-full border border-warning/30 px-3 py-1.5 text-sm text-warning-soft hover:bg-warning/10 disabled:cursor-not-allowed disabled:opacity-60"
                                             >
@@ -507,12 +546,18 @@ export default function AdminUsersPage() {
                                             type="button"
                                             disabled={!messageDraft.trim() || actionPending === 'send-message'}
                                             onClick={() =>
-                                                void runUserAction(
-                                                    investigation.user.id,
-                                                    { action: 'send-message', content: messageDraft.trim() },
-                                                    adminCopy.dashboard.confirmations.sendMessage(selectedUserName),
-                                                    adminCopy.dashboard.actionMessages.messageSent
-                                                )
+                                                confirmUserAction({
+                                                    title: adminCopy.dashboard.sendMessageAction,
+                                                    description: adminCopy.dashboard.confirmations.sendMessage(selectedUserName),
+                                                    confirmLabel: adminCopy.dashboard.sendMessageAction,
+                                                    confirmTone: 'info',
+                                                    action: () =>
+                                                        runUserAction(
+                                                            investigation.user.id,
+                                                            { action: 'send-message', content: messageDraft.trim() },
+                                                            adminCopy.dashboard.actionMessages.messageSent
+                                                        ),
+                                                })
                                             }
                                             className="mt-3 rounded-xl bg-brand px-4 py-3 text-sm font-medium text-white hover:bg-brand-soft disabled:cursor-not-allowed disabled:opacity-60"
                                         >
@@ -548,17 +593,23 @@ export default function AdminUsersPage() {
                                                 actionPending === 'send-notification'
                                             }
                                             onClick={() =>
-                                                void runUserAction(
-                                                    investigation.user.id,
-                                                    {
-                                                        action: 'send-notification',
-                                                        title: notificationTitle.trim(),
-                                                        content: notificationBody.trim(),
-                                                        url: '/notifications',
-                                                    },
-                                                    adminCopy.dashboard.confirmations.sendNotification(selectedUserName),
-                                                    adminCopy.dashboard.actionMessages.notificationSent
-                                                )
+                                                confirmUserAction({
+                                                    title: adminCopy.dashboard.sendNotificationAction,
+                                                    description: adminCopy.dashboard.confirmations.sendNotification(selectedUserName),
+                                                    confirmLabel: adminCopy.dashboard.sendNotificationAction,
+                                                    confirmTone: 'info',
+                                                    action: () =>
+                                                        runUserAction(
+                                                            investigation.user.id,
+                                                            {
+                                                                action: 'send-notification',
+                                                                title: notificationTitle.trim(),
+                                                                content: notificationBody.trim(),
+                                                                url: '/notifications',
+                                                            },
+                                                            adminCopy.dashboard.actionMessages.notificationSent
+                                                        ),
+                                                })
                                             }
                                             className="mt-3 rounded-xl border border-info/40 px-4 py-3 text-sm font-medium text-info-soft hover:bg-info/10 disabled:cursor-not-allowed disabled:opacity-60"
                                         >
@@ -571,6 +622,15 @@ export default function AdminUsersPage() {
                     </div>
                 </div>
             </PanelShell>
+            <ConfirmationModal
+                isOpen={pendingConfirmation !== null}
+                onClose={() => setPendingConfirmation(null)}
+                onConfirm={() => void runPendingConfirmation()}
+                title={pendingConfirmation?.title ?? ''}
+                description={pendingConfirmation?.description ?? ''}
+                confirmLabel={pendingConfirmation?.confirmLabel}
+                confirmTone={pendingConfirmation?.confirmTone ?? 'info'}
+            />
         </div>
     );
 }

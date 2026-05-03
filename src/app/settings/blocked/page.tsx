@@ -6,6 +6,7 @@ import React, { useEffect, useState } from 'react';
 import { UserX, Loader2, Unlock } from 'lucide-react';
 import Avatar from '../../../components/Avatar';
 import { Button } from '../../../components/Button';
+import ConfirmationModal from '../../../components/ConfirmationModal';
 import {
     SettingsBackLink,
     SettingsEmptyState,
@@ -31,6 +32,7 @@ interface BlockedUser {
 const BlockedUsersPage: React.FC = () => {
     const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([]);
     const [loading, setLoading] = useState(true);
+    const [pendingUnblock, setPendingUnblock] = useState<{ userId: string; userName: string } | null>(null);
 
     const fetchBlockedUsers = async () => {
         setLoading(true);
@@ -52,21 +54,25 @@ const BlockedUsersPage: React.FC = () => {
         fetchBlockedUsers();
     }, []);
 
-    const handleUnblock = async (userId: string, userName: string) => {
-        if (!confirm(settingsCopy.blocked.unblockConfirm(userName))) return;
+    const handleUnblock = async () => {
+        if (!pendingUnblock) {
+            return;
+        }
 
         try {
-            const { error } = await appClient.rpc('unblock_user', { target_id: userId });
+            const { error } = await appClient.rpc('unblock_user', { target_id: pendingUnblock.userId });
 
             if (error) throw error;
 
-            toast.success(settingsCopy.blocked.unblockSuccess(userName));
+            toast.success(settingsCopy.blocked.unblockSuccess(pendingUnblock.userName));
             // Refresh the list
-            setBlockedUsers(prev => prev.filter(u => u.blocked_id !== userId));
+            setBlockedUsers(prev => prev.filter(u => u.blocked_id !== pendingUnblock.userId));
         } catch (error: unknown) {
             console.error('Error unblocking user:', error);
             const message = error instanceof Error ? error.message : settingsCopy.blocked.unblockFallbackError;
             toast.error(message);
+        } finally {
+            setPendingUnblock(null);
         }
     };
 
@@ -136,7 +142,7 @@ const BlockedUsersPage: React.FC = () => {
                                         <Button
                                             variant="outline"
                                             size="sm"
-                                            onClick={() => handleUnblock(item.blocked_id, displayName)}
+                                            onClick={() => setPendingUnblock({ userId: item.blocked_id, userName: displayName })}
                                             className="!w-auto !border-danger/25 !text-danger-soft hover:!bg-danger/10"
                                         >
                                             <Unlock size={16} className="mr-2" />
@@ -149,6 +155,15 @@ const BlockedUsersPage: React.FC = () => {
                     </SettingsSectionCard>
                 ) : null}
             </div>
+            <ConfirmationModal
+                isOpen={pendingUnblock !== null}
+                onClose={() => setPendingUnblock(null)}
+                onConfirm={() => void handleUnblock()}
+                title={settingsCopy.blocked.unblock}
+                description={pendingUnblock ? settingsCopy.blocked.unblockConfirm(pendingUnblock.userName) : ''}
+                confirmLabel={settingsCopy.blocked.unblock}
+                confirmTone="danger"
+            />
         </SettingsPage>
     );
 };
