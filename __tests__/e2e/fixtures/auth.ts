@@ -40,6 +40,10 @@ const ensureAliceProfile = async () => {
     `,
     args: [E2E_ALICE_USER_ID, now, now],
   });
+  await client.execute({
+    sql: `DELETE FROM messages WHERE sender_id = ? OR receiver_id = ?`,
+    args: [E2E_ALICE_USER_ID, E2E_ALICE_USER_ID],
+  });
   await client.close();
 };
 

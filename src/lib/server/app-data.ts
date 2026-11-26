@@ -12,7 +12,7 @@ export const getAppData = (sessionSecret?: string) => {
   return {
     profiles: {
       get: (id: string) => service.getProfile(id),
-      save: (id: string, data: any) => service.saveProfile(id, data),
+      save: (id: string, data: Parameters<AppDataService['saveProfile']>[1]) => service.saveProfile(id, data),
     },
     passions: {
       list: () => service.listPassions(),

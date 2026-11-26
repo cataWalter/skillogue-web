@@ -1,7 +1,19 @@
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import MessagesPage from '../../src/app/messages/page';
 import { appClient } from '../../src/lib/appClient';
 import '@testing-library/jest-dom';
+import toast from 'react-hot-toast';
+
+// eslint-disable-next-line no-var -- var is required: jest.mock factories read this before let/const initialize
+var mockRpc: jest.Mock;
+
+function getMockRpc() {
+    if (!mockRpc) {
+        mockRpc = jest.fn();
+    }
+
+    return mockRpc;
+}
 
 // Mock useAuth so ReportModal does not require AuthProvider
 jest.mock('../../src/hooks/useAuth', () => ({
@@ -26,7 +38,7 @@ jest.mock('../../src/lib/appClient', () => ({
             getSession: jest.fn(),
         },
         from: jest.fn(),
-        rpc: jest.fn(),
+        rpc: getMockRpc(),
         channel: jest.fn(() => ({
             on: jest.fn().mockReturnThis(),
             subscribe: jest.fn().mockReturnThis(),
@@ -35,6 +47,36 @@ jest.mock('../../src/lib/appClient', () => ({
             unsubscribe: jest.fn(),
         })),
         removeChannel: jest.fn(),
+    },
+}));
+
+jest.mock('../../src/lib/client/messages-client', () => ({
+    getConversations: jest.fn(() => getMockRpc()('get_conversations', {})),
+    markConversationMessagesRead: jest.fn((senderId: string, receiverId?: string | null) =>
+        getMockRpc()('mark_messages_as_read', {
+            sender_id_param: senderId,
+            receiver_id_param: receiverId ?? null,
+        })
+    ),
+}));
+
+jest.mock('../../src/lib/client/social-client', () => ({
+    isBlocked: jest.fn((targetId: string) =>
+        getMockRpc()('is_blocked', { target_id: targetId }).then(({ data }: { data: unknown }) => !!data)
+    ),
+    isBlockedBy: jest.fn((targetId: string) =>
+        getMockRpc()('is_blocked_by', { target_id: targetId }).then(({ data }: { data: unknown }) => !!data)
+    ),
+    blockUser: jest.fn((targetId: string) =>
+        getMockRpc()('block_user', { target_id: targetId }).then(({ error }: { error: unknown }) => ({ error: error ?? null }))
+    ),
+}));
+
+jest.mock('react-hot-toast', () => ({
+    __esModule: true,
+    default: {
+        success: jest.fn(),
+        error: jest.fn(),
     },
 }));
 
@@ -65,7 +107,7 @@ describe('Messages Page Error Handling', () => {
         (appClient.auth.getSession as jest.Mock).mockResolvedValue({ data: { session: mockSession }, error: null });
 
         // Default mocks
-        (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+        mockRpc.mockImplementation((fn) => {
             if (fn === 'get_conversations') return Promise.resolve({ data: mockConversations, error: null });
             if (fn === 'is_blocked') return Promise.resolve({ data: false, error: null });
             if (fn === 'is_blocked_by') return Promise.resolve({ data: false, error: null });
@@ -130,7 +172,6 @@ describe('Messages Page Error Handling', () => {
 
     it('handles send message error', async () => {
         const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
-        const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => { });
 
         // Mock message load success
         (appClient.from as jest.Mock).mockImplementation((table) => {
@@ -172,19 +213,16 @@ describe('Messages Page Error Handling', () => {
 
         await waitFor(() => {
             expect(consoleSpy).toHaveBeenCalledWith('Error sending message:', expect.objectContaining({ message: 'Send failed' }));
-            expect(alertSpy).toHaveBeenCalledWith('Failed to send message');
+            expect(toast.error).toHaveBeenCalledWith("We couldn't send your message. Please try again.");
         });
 
         consoleSpy.mockRestore();
-        alertSpy.mockRestore();
     });
 
     it('handles block user error', async () => {
         const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
-        const alertSpy = jest.spyOn(window, 'alert').mockImplementation(() => { });
-        const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
 
-        (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+        mockRpc.mockImplementation((fn) => {
             if (fn === 'get_conversations') return Promise.resolve({ data: mockConversations, error: null });
             if (fn === 'is_blocked') return Promise.resolve({ data: false, error: null });
             if (fn === 'is_blocked_by') return Promise.resolve({ data: false, error: null });
@@ -208,13 +246,16 @@ describe('Messages Page Error Handling', () => {
             fireEvent.click(blockButton);
         });
 
+        const dialog = await screen.findByRole('dialog');
+        await act(async () => {
+            fireEvent.click(within(dialog).getByRole('button', { name: 'Block User' }));
+        });
+
         await waitFor(() => {
             expect(consoleSpy).toHaveBeenCalledWith('Error blocking user:', expect.objectContaining({ message: 'Block failed' }));
-            expect(alertSpy).toHaveBeenCalledWith('Failed to block user');
+            expect(toast.error).toHaveBeenCalledWith('Block failed');
         });
 
         consoleSpy.mockRestore();
-        alertSpy.mockRestore();
-        confirmSpy.mockRestore();
     });
 });

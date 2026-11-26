@@ -1,7 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
-import { appClient } from '../../lib/appClient';
+import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
     User,
@@ -11,16 +10,18 @@ import {
     Languages,
     MessageSquare,
     Lock,
-    Trash2
+    Trash2,
+    Search
 } from 'lucide-react';
 import Avatar from '../../components/Avatar';
 import ConfirmationModal from '../../components/ConfirmationModal';
 import toast from 'react-hot-toast';
+import { unsaveProfile } from '../../lib/client/social-client';
 import { getDisplayBio, getDisplayGender, getDisplayLocation, getDisplayName } from '../../lib/profile-display';
 import { commonLabels, favoritesCopy, profileCopy } from '../../lib/app-copy';
 import { formatShortDate } from '@/lib/format-date';
 
-interface SearchResult {
+export interface SearchResult {
     id: string;
     first_name: string | null;
     last_name: string | null;
@@ -102,7 +103,7 @@ const FavoriteCard: React.FC<{ user: SearchResult; onRemove: (id: string) => voi
         <div className="glass-surface card-hover-lift relative rounded-[1.75rem] p-6 transition-all duration-300 hover:border-brand/40 hover:-translate-y-1 group">
             <button
                 onClick={() => onRemove(user.id)}
-                className="glass-surface absolute top-4 right-4 z-10 rounded-full p-2 text-faint opacity-0 transition-all duration-300 group-hover:opacity-100 hover:text-danger"
+                className="glass-surface absolute top-4 right-4 z-10 rounded-full p-2 text-faint opacity-80 sm:opacity-0 transition-all duration-300 group-hover:opacity-100 focus-visible:opacity-100 hover:text-danger"
                 title={favoritesCopy.removeTitle}
             >
                 <Trash2 size={18} />
@@ -159,9 +160,13 @@ const FavoriteCard: React.FC<{ user: SearchResult; onRemove: (id: string) => voi
                     {user.profilepassions && user.profilepassions.length > 0 && (
                         <div className="flex flex-wrap gap-2 justify-center sm:justify-start">
                             {user.profilepassions.slice(0, 5).map((passion) => (
-                                <span key={passion} className="px-3 py-1 bg-brand/15 text-brand-soft rounded-full text-xs border border-brand/25">
+                                <Link
+                                    key={passion}
+                                    href={`/search?passion=${encodeURIComponent(passion)}`}
+                                    className="px-3 py-1 bg-brand/15 text-brand-soft rounded-full text-xs border border-brand/25 transition hover:bg-brand/25"
+                                >
                                     {passion}
-                                </span>
+                                </Link>
                             ))}
                             {user.profilepassions.length > 5 && (
                                 <span className="text-xs text-faint self-center">+{user.profilepassions.length - 5} more</span>
@@ -181,13 +186,32 @@ interface FavoritesClientProps {
 export default function FavoritesClient({ initialFavorites }: FavoritesClientProps) {
     const [favorites, setFavorites] = useState<SearchResult[]>(initialFavorites);
     const [pendingRemoval, setPendingRemoval] = useState<SearchResult | null>(null);
+    const [filterText, setFilterText] = useState('');
+
+    const filteredFavorites = useMemo(() => {
+        const query = filterText.trim().toLowerCase();
+        if (!query) return favorites;
+        return favorites.filter((fav) => {
+            const haystack = [
+                fav.first_name,
+                fav.last_name,
+                fav.about_me,
+                fav.location,
+                ...(fav.profilepassions ?? []),
+            ]
+                .filter(Boolean)
+                .join(' ')
+                .toLowerCase();
+            return haystack.includes(query);
+        });
+    }, [favorites, filterText]);
 
     const handleRemove = async () => {
         if (!pendingRemoval) {
             return;
         }
 
-        const { error } = await appClient.rpc('unsave_profile', { target_id: pendingRemoval.id });
+        const { error } = await unsaveProfile(pendingRemoval.id);
         if (!error) {
             setFavorites(prev => prev.filter(f => f.id !== pendingRemoval.id));
             toast.success(favoritesCopy.removeSuccess);
@@ -201,15 +225,32 @@ export default function FavoritesClient({ initialFavorites }: FavoritesClientPro
     return (
         <div className="editorial-shell py-8 sm:py-12 lg:py-16">
             <div className="glass-panel mb-6 rounded-[2rem] px-6 py-8 sm:px-8 sm:py-10">
-                <div className="editorial-kicker mb-4 border-connection/25 bg-connection/10 text-connection-soft">
-                    <Heart className="fill-current text-connection" size={16} fill="currentColor" />
-                    <span>Saved connections</span>
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                        <div className="editorial-kicker mb-4 border-connection/25 bg-connection/10 text-connection-soft">
+                            <Heart className="fill-current text-connection" size={16} fill="currentColor" />
+                            <span>Saved connections</span>
+                        </div>
+                        <h1 className="flex items-center gap-3 text-3xl font-bold text-foreground sm:text-4xl">
+                            <Heart className="text-connection fill-current" fill="currentColor" />
+                            {favoritesCopy.title}
+                        </h1>
+                        <p className="mt-3 max-w-2xl text-faint">Revisit people you want close at hand and jump back into conversation quickly.</p>
+                    </div>
+                    {favorites.length > 0 && (
+                        <div className="relative w-full sm:w-64">
+                            <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-faint" aria-hidden="true" />
+                            <input
+                                type="text"
+                                value={filterText}
+                                onChange={(e) => setFilterText(e.target.value)}
+                                placeholder="Filter saved profiles..."
+                                aria-label="Filter saved profiles"
+                                className="w-full rounded-xl border border-line/30 bg-surface-secondary/70 py-2.5 pl-9 pr-3 text-sm text-foreground placeholder-faint focus:outline-none focus:ring-2 focus:ring-brand/50"
+                            />
+                        </div>
+                    )}
                 </div>
-                <h1 className="flex items-center gap-3 text-3xl font-bold text-foreground sm:text-4xl">
-                    <Heart className="text-connection fill-current" fill="currentColor" />
-                    {favoritesCopy.title}
-                </h1>
-                <p className="mt-3 max-w-2xl text-faint">Revisit people you want close at hand and jump back into conversation quickly.</p>
             </div>
             {favorites.length === 0 ? (
                 <div className="glass-panel py-10 text-center">
@@ -219,9 +260,20 @@ export default function FavoritesClient({ initialFavorites }: FavoritesClientPro
                         {favoritesCopy.findPeople}
                     </Link>
                 </div>
+            ) : filteredFavorites.length === 0 ? (
+                <div className="glass-panel rounded-[1.75rem] py-10 text-center">
+                    <p className="text-base text-muted">No saved profiles match “{filterText}”.</p>
+                    <button
+                        type="button"
+                        onClick={() => setFilterText('')}
+                        className="mt-3 text-sm font-semibold text-brand hover:underline"
+                    >
+                        Clear filter
+                    </button>
+                </div>
             ) : (
                 <div className="grid grid-cols-1 gap-6">
-                    {favorites.map(user => (
+                    {filteredFavorites.map(user => (
                         <FavoriteCard key={user.id} user={user} onRemove={() => setPendingRemoval(user)} />
                     ))}
                 </div>

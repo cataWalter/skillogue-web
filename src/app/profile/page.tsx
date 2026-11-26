@@ -21,8 +21,8 @@ export default async function Profile() {
     }
 
     const profile = profileData as unknown as FullProfile;
-    const passions: string[] = (profileData as any).passions ?? [];
-    const languages: string[] = (profileData as any).languages ?? [];
+    const passions: string[] = profileData.passions ?? [];
+    const languages: string[] = profileData.languages ?? [];
 
     const actionButton = (
         <Link

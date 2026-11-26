@@ -2,27 +2,29 @@
 let mockDbResponses: unknown[] = [];
 const scheduleResponse = (...values: unknown[]) => { mockDbResponses.push(...values); };
 
-const makeChain = (): any => {
-  const chain: any = new Proxy({}, {
+type MockChain = object;
+
+const makeChain = (): MockChain => {
+  const chain: MockChain = new Proxy({}, {
     get: (_t, prop: string) => {
       if (prop === 'then') {
         const value = mockDbResponses.shift() ?? [];
         return (resolve: (v: unknown) => unknown) => Promise.resolve(value).then(resolve);
       }
       if (prop === 'catch' || prop === 'finally') {
-        return (_fn: unknown) => chain;
+        return () => chain;
       }
-      return (..._args: unknown[]) => chain;
+      return () => chain;
     },
   });
   return chain;
 };
 
-const mockDb: any = {
-  select: (..._args: unknown[]) => makeChain(),
-  insert: (..._args: unknown[]) => makeChain(),
-  update: (..._args: unknown[]) => makeChain(),
-  delete: (..._args: unknown[]) => makeChain(),
+const mockDb = {
+  select: () => makeChain(),
+  insert: () => makeChain(),
+  update: () => makeChain(),
+  delete: () => makeChain(),
 };
 
 jest.mock('../src/lib/db', () => ({
@@ -182,7 +184,7 @@ describe('AppDataService coverage', () => {
 
   it('constructor accepts undefined userId and exposes it as null', () => {
     const service = new AppDataService(undefined);
-    expect((service as any).userId).toBeNull();
+    expect((service as unknown as { userId: string | null }).userId).toBeNull();
   });
 
   it('getFavorites delegates to loadSavedProfiles and returns empty array when none', async () => {

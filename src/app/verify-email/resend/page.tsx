@@ -59,8 +59,12 @@ const ResendVerificationPage = () => {
         throw new Error(authCopy.resendVerification.failure);
       }
 
-      await signUp.create({ emailAddress: email, password });
-      await signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
+      if (signUp.emailAddress && signUp.emailAddress.toLowerCase() === email.trim().toLowerCase()) {
+        await signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
+      } else {
+        await signUp.create({ emailAddress: email.trim(), password });
+        await signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
+      }
 
       setStatus('success');
       setMessage(authCopy.resendVerification.success);

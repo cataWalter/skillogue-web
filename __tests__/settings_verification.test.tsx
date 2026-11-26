@@ -69,7 +69,7 @@ describe('VerificationPage', () => {
     await waitFor(() => {
       expect(screen.getByText('Request a verified badge')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Request Verification' })).toBeInTheDocument();
-      expect(screen.getByText('Why members request verification')).toBeInTheDocument();
+      expect(screen.getByText('What a verified badge means')).toBeInTheDocument();
     });
   });
 
@@ -108,7 +108,7 @@ describe('VerificationPage', () => {
 
     await waitFor(() => {
       expect(mockInsert).toHaveBeenCalledWith({ user_id: 'user-1' });
-      expect(toast.success).toHaveBeenCalledWith('Verification request submitted!');
+      expect(toast.success).toHaveBeenCalledWith('Profile verification request sent for review.');
     });
   });
 

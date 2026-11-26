@@ -52,15 +52,15 @@ const themeInitScript = `
 export const metadata: Metadata = {
   metadataBase: new URL('https://skillogue.vercel.app'),
   title: {
-    default: "Skillogue - Connect by Passion",
+    default: "Skillogue - Meet Friends Through Shared Passions",
     template: "%s | Skillogue"
   },
-  description: "Skillogue is the premier platform to connect with people who share your passions and skills. Join today to find your community.",
+  description: "Meet new friends through shared passions. Explore profiles, choose who to message, and connect at your own pace.",
   keywords: ["passions", "skills", "community", "social network", "connect"],
   authors: [{ name: "Skillogue Team" }],
   openGraph: {
-    title: "Skillogue - Connect by Passion",
-    description: "Connect with people who share your passions and skills.",
+    title: "Skillogue - Meet Friends Through Shared Passions",
+    description: "Find people who share your passions and start a conversation.",
     url: "https://skillogue.vercel.app",
     siteName: "Skillogue",
     images: [
@@ -75,8 +75,8 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Skillogue - Connect by Passion",
-    description: "Connect with people who share your passions and skills.",
+    title: "Skillogue - Meet Friends Through Shared Passions",
+    description: "Find people who share your passions and start a conversation.",
     images: ["/og-image.jpg"],
   },
   icons: {
@@ -107,7 +107,7 @@ export default function RootLayout({
               '@type': 'Organization',
               name: 'Skillogue',
               url: 'https://skillogue.vercel.app',
-              description: 'Skillogue is the premier platform to connect with people who share your passions and skills.',
+              description: 'Skillogue helps people meet new friends through shared passions and conversation.',
               logo: 'https://skillogue.vercel.app/logo512.png',
             }),
           }}

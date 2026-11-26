@@ -23,22 +23,11 @@ jest.mock('next/server', () => ({
 }));
 
 describe('proxy', () => {
-  const createRequest = (pathname: string, options?: { host?: string }) => {
+  const createRequest = (path: string, options?: { host?: string }) => {
     const host = options?.host ?? 'skillogue.test';
-    const baseUrl = 'https://' + host + pathname;
+    const baseUrl = 'https://' + host + path;
     return {
-      nextUrl: {
-        pathname,
-        clone: () => {
-          const u = { pathname, _host: host };
-          Object.defineProperty(u, 'pathname', { writable: true, value: pathname });
-          return {
-            get pathname() { return (u as any)._pathname || pathname; },
-            set pathname(v: string) { (u as any)._pathname = v; },
-            toString() { return 'https://' + host + ((u as any)._pathname || pathname); },
-          };
-        },
-      },
+      nextUrl: new URL(baseUrl),
       url: baseUrl,
       headers: { get: jest.fn() },
     } as never;
@@ -51,9 +40,11 @@ describe('proxy', () => {
 
   it('redirects unauthenticated users away from protected routes', async () => {
     mockAuth.mockResolvedValue({ userId: null });
-    const response = await proxy(createRequest('/dashboard'));
+    const response = await proxy(createRequest('/messages?conversation=friend-1'));
     expect(response!.kind).toBe('redirect');
-    expect(response!.url).toContain('/login');
+    const destination = new URL(response!.url!);
+    expect(destination.pathname).toBe('/login');
+    expect(destination.searchParams.get('redirect')).toBe('/messages?conversation=friend-1');
   });
 
   it('redirects authenticated users away from auth routes', async () => {
@@ -61,6 +52,25 @@ describe('proxy', () => {
     const response = await proxy(createRequest('/login'));
     expect(response!.kind).toBe('redirect');
     expect(response!.url).toContain('/dashboard');
+  });
+
+  it('honors a safe return path for authenticated visitors to login', async () => {
+    mockAuth.mockResolvedValue({ userId: 'user-123' });
+    const response = await proxy(createRequest('/login?redirect=%2Fmessages%3Fconversation%3Dfriend-1'));
+    expect(response!.url).toBe('https://skillogue.test/messages?conversation=friend-1');
+  });
+
+  it('ignores external and auth-page return paths', async () => {
+    mockAuth.mockResolvedValue({ userId: 'user-123' });
+    for (const redirect of ['//example.com', '/login']) {
+      const response = await proxy(createRequest(`/login?redirect=${encodeURIComponent(redirect)}`));
+      expect(response!.url).toBe('https://skillogue.test/dashboard');
+    }
+  });
+
+  it('does not treat similarly named public paths as protected routes', async () => {
+    const response = await proxy(createRequest('/searching'));
+    expect(response!.kind).toBe('next');
   });
 
   it('redirects authenticated users away from the home route', async () => {

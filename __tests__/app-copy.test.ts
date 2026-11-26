@@ -2,7 +2,10 @@ import {
   adminCopy,
   componentCopy,
   dashboardCopy,
+  marketingPageCopy,
   onboardingCopy,
+  profilePageCopy,
+  settingsCopy,
   staticPageCopy,
 } from '../src/lib/app-copy';
 
@@ -44,6 +47,19 @@ describe('app copy helpers', () => {
     );
     expect(adminCopy.dashboard.confirmations.sendNotification('Alice')).toBe(
       'Send an admin notification to Alice?'
+    );
+  });
+
+  it('keeps friendship and safety claims grounded in product behavior', () => {
+    const home = JSON.stringify(marketingPageCopy.home);
+    expect(marketingPageCopy.home.heroHeading).toMatch(/friends/i);
+    expect(home).not.toMatch(/over 500|moderation team|guaranteed|meet in person/i);
+    expect(settingsCopy.verification.requestNote).not.toMatch(/\d+\s*[-–]\s*\d+\s*hours/i);
+    expect(settingsCopy.verification.benefits).toContain(
+      'Profile verification is separate from verifying your email address.'
+    );
+    expect(profilePageCopy.user.privateDescription('')).toBe(
+      'This person has limited who can see their profile details.'
     );
   });
 });

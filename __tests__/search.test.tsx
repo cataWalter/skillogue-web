@@ -1,5 +1,6 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import Search from '../src/app/search/page';
+import toast from 'react-hot-toast';
 import { appClient } from '../src/lib/appClient';
 import '@testing-library/jest-dom';
 
@@ -17,6 +18,17 @@ const mockSearchParams = {
   get: jest.fn(),
 };
 
+// eslint-disable-next-line no-var -- var is required: jest.mock factories read this before let/const initialize
+var mockRpc: jest.Mock;
+
+function getMockRpc() {
+  if (!mockRpc) {
+    mockRpc = jest.fn();
+  }
+
+  return mockRpc;
+}
+
 // Mock App Client client
 jest.mock('../src/lib/appClient', () => ({
   appClient: {
@@ -24,9 +36,15 @@ jest.mock('../src/lib/appClient', () => ({
       getSession: jest.fn(),
     },
     from: jest.fn(),
-    rpc: jest.fn(),
+    rpc: getMockRpc(),
   },
 }));
+
+jest.mock('../src/lib/client/discovery-client', () => {
+  return {
+    searchProfiles: jest.fn((payload: unknown) => getMockRpc()('search_profiles', payload)),
+  };
+});
 
 // Mock next/navigation
 jest.mock('next/navigation', () => ({
@@ -99,7 +117,7 @@ const renderSearchPage = async () => {
 
 const waitForInitialSearchToSettle = async () => {
   await waitFor(() => {
-    expect(appClient.rpc).toHaveBeenCalled();
+    expect(mockRpc).toHaveBeenCalled();
   });
 
   await act(async () => {
@@ -168,7 +186,7 @@ describe('Search Page', () => {
       originalConsoleError(...(args as Parameters<typeof console.error>));
     });
     window.alert = jest.fn();
-    jest.spyOn(require('react-hot-toast').default, 'error').mockImplementation(() => { });
+    jest.spyOn(toast, 'error').mockImplementation(() => '');
     (appClient.auth.getSession as jest.Mock).mockResolvedValue({ data: { session: mockSession }, error: null });
     (appClient.from as jest.Mock).mockImplementation((table) => {
       if (table === 'passions') {
@@ -181,7 +199,7 @@ describe('Search Page', () => {
       }
       return { select: jest.fn() };
     });
-    (appClient.rpc as jest.Mock).mockResolvedValue({ data: mockResults, error: null });
+    mockRpc.mockResolvedValue({ data: mockResults, error: null });
   });
 
   afterEach(() => {
@@ -196,25 +214,25 @@ describe('Search Page', () => {
   });
 
   it('treats null search results as an empty result set', async () => {
-    (appClient.rpc as jest.Mock).mockResolvedValue({ data: null, error: null });
+    mockRpc.mockResolvedValue({ data: null, error: null });
 
     await renderLoadedSearchPage();
 
-    expect(screen.getByText('No profiles found matching your criteria.')).toBeInTheDocument();
+    expect(screen.getByText('No profiles found this time')).toBeInTheDocument();
   });
 
   it('handles performSearch error', async () => {
-    (appClient.rpc as jest.Mock).mockResolvedValue({ data: null, error: { message: 'Search error' } });
+    mockRpc.mockResolvedValue({ data: null, error: { message: 'Search error' } });
 
     await renderLoadedSearchPage();
 
     await waitFor(() => {
-      expect(screen.getByText('Failed to search profiles. Please try again.')).toBeInTheDocument();
+      expect(screen.getByText("We couldn't search profiles. Please try again.")).toBeInTheDocument();
     });
   });
 
   it('handles performSearch unexpected error', async () => {
-    (appClient.rpc as jest.Mock).mockRejectedValue(new Error('Network error'));
+    mockRpc.mockRejectedValue(new Error('Network error'));
 
     await renderLoadedSearchPage();
 
@@ -224,7 +242,7 @@ describe('Search Page', () => {
   });
 
   it('loads more results', async () => {
-    (appClient.rpc as jest.Mock)
+    mockRpc
       .mockResolvedValueOnce({ data: mockPagedResults, error: null })
       .mockResolvedValueOnce({ data: [], error: null });
 
@@ -236,12 +254,12 @@ describe('Search Page', () => {
     fireEvent.click(loadMoreButton);
 
     await waitFor(() => {
-      expect(appClient.rpc).toHaveBeenCalledTimes(2);
+      expect(mockRpc).toHaveBeenCalledTimes(2);
     });
   });
 
   it('renders shared fallback placeholders for incomplete search results', async () => {
-    (appClient.rpc as jest.Mock).mockResolvedValue({
+    mockRpc.mockResolvedValue({
       data: [
         {
           id: 'fallback-user',
@@ -401,7 +419,7 @@ describe('Search Page', () => {
     fireEvent.click(confirmButton);
 
     await waitFor(() => {
-      expect(require('react-hot-toast').default.error).toHaveBeenCalledWith('Failed to save search');
+      expect(toast.error).toHaveBeenCalledWith("We couldn't save this search. Please try again.");
     });
   });
 
@@ -565,15 +583,15 @@ describe('Search Page', () => {
   });
 
   it('shows zero-results message for empty search results', async () => {
-    (appClient.rpc as jest.Mock).mockResolvedValue({ data: [], error: null });
+    mockRpc.mockResolvedValue({ data: [], error: null });
 
     await renderLoadedSearchPage();
 
-    expect(screen.getByText('No profiles found matching your criteria.')).toBeInTheDocument();
+    expect(screen.getByText('No profiles found this time')).toBeInTheDocument();
   });
 
   it('renders public and private profile cards from search results', async () => {
-    (appClient.rpc as jest.Mock).mockResolvedValue({
+    mockRpc.mockResolvedValue({
       data: [
         mockResults[0],
         {
@@ -607,7 +625,7 @@ describe('Search Page', () => {
   });
 
   it('merges duplicate and new results when loading more pages', async () => {
-    (appClient.rpc as jest.Mock)
+    mockRpc
       .mockResolvedValueOnce({ data: mockPagedResults, error: null })
       .mockResolvedValueOnce({
         data: [
@@ -696,20 +714,20 @@ describe('Search Page', () => {
   });
 
   it('retries the search from the error state', async () => {
-    (appClient.rpc as jest.Mock)
+    mockRpc
       .mockResolvedValueOnce({ data: null, error: { message: 'Search error' } })
       .mockResolvedValueOnce({ data: mockResults, error: null });
 
     await renderLoadedSearchPage();
-    expect(screen.getByText('Failed to search profiles. Please try again.')).toBeInTheDocument();
+    expect(screen.getByText("We couldn't search profiles. Please try again.")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /try again/i }));
 
     await waitFor(() => {
       expect(screen.getByText('John Doe')).toBeInTheDocument();
-      expect(screen.queryByText('Failed to search profiles. Please try again.')).not.toBeInTheDocument();
+      expect(screen.queryByText("We couldn't search profiles. Please try again.")).not.toBeInTheDocument();
     });
-    expect(appClient.rpc).toHaveBeenCalledTimes(2);
+    expect(mockRpc).toHaveBeenCalledTimes(2);
   });
 
   it('handles passions fetch error', async () => {

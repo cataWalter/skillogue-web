@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import Link from 'next/link';
 import { ArrowLeft, Mail } from 'lucide-react';
@@ -15,8 +15,15 @@ const ForgotPassword: React.FC = () => {
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [isHydrated, setIsHydrated] = useState(false);
   const { resetPassword } = useAuth();
   const router = useRouter();
+
+  useEffect(() => {
+    setIsHydrated(true);
+  }, []);
+
+  const formDisabled = loading || !isHydrated;
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -71,10 +78,10 @@ const ForgotPassword: React.FC = () => {
           onChange={(e) => setEmail(e.target.value)}
           placeholder={authCopy.forgotPassword.emailPlaceholder}
           required
-          disabled={loading}
+          disabled={formDisabled}
         />
 
-        <Button type="submit" disabled={loading} fullWidth>
+        <Button type="submit" disabled={formDisabled} fullWidth>
           {loading ? authCopy.forgotPassword.loading : authCopy.forgotPassword.submit}
         </Button>
       </form>

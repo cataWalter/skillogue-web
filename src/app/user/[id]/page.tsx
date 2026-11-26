@@ -28,6 +28,7 @@ const UserProfile: React.FC = () => {
     const [profile, setProfile] = useState<FullProfile | null>(null);
     const [passions, setPassions] = useState<string[]>([]);
     const [languages, setLanguages] = useState<string[]>([]);
+    const [sharedPassions, setSharedPassions] = useState<string[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
     const [session, setSession] = useState<Session | null>(null);
@@ -73,7 +74,7 @@ const UserProfile: React.FC = () => {
             }
 
             const { data: profileData, error: profileError } = await appClient
-                .from('profiles')
+                .from<FullProfile>('profiles')
                 .select('id, created_at, last_login, first_name, last_name, about_me, age, gender, verified, is_private, show_age, show_location, locations(*)')
                 .eq('id', id)
                 .single();
@@ -95,13 +96,20 @@ const UserProfile: React.FC = () => {
                 }).catch(() => undefined);
             }
 
-            const [profilePassions, profileLanguages] = await Promise.all([
+            const [profilePassions, profileLanguages, viewerPassions] = await Promise.all([
                 getProfilePassions(id),
                 getProfileLanguages(id),
+                currentSession?.user ? getProfilePassions(currentSession.user.id).catch(() => []) : Promise.resolve([]),
             ]);
 
             setPassions(profilePassions);
             setLanguages(profileLanguages);
+            if (viewerPassions.length > 0) {
+                const viewerSet = new Set(viewerPassions);
+                setSharedPassions(profilePassions.filter((p) => viewerSet.has(p)));
+            } else {
+                setSharedPassions([]);
+            }
 
             if (currentSession?.user) {
                 setIsSaved(await checkIsSaved(id));
@@ -328,6 +336,7 @@ const UserProfile: React.FC = () => {
                     profile={profile}
                     passions={passions}
                     languages={languages}
+                    sharedPassions={sharedPassions}
                     actionSlot={actionButton}
                 />
             </div>

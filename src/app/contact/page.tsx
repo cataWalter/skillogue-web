@@ -85,7 +85,7 @@ export default function ContactPage() {
                 <div className="glass-panel rounded-[2rem] p-8 sm:p-10">
                     <div className="text-center mb-8">
                         <p className="editorial-kicker mx-auto mb-4 w-fit border-brand/20 bg-brand/10 text-brand-soft">
-                            Reach the studio
+                            Questions and feedback
                         </p>
                         <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-full bg-brand/15 text-brand shadow-glass-sm">
                             <Mail size={32} />

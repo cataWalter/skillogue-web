@@ -21,6 +21,7 @@ jest.mock('lucide-react', () => ({
     Calendar: () => <div data-testid="icon-calendar" />,
     Clock: () => <div data-testid="icon-clock" />,
     LogIn: () => <div data-testid="icon-log-in" />,
+    Sparkles: () => <div data-testid="icon-sparkles" />,
 }));
 
 const mockProfile: FullProfile = {
@@ -171,5 +172,20 @@ describe('ProfileCard', () => {
         );
 
         expect(screen.queryByText(/Joined/)).not.toBeInTheDocument();
+    });
+
+    it('highlights shared passions and links passion chips to search', () => {
+        render(
+            <ProfileCard
+                profile={mockProfile}
+                passions={['Coding', 'Music']}
+                languages={['English']}
+                sharedPassions={['Coding']}
+                actionSlot={null}
+            />
+        );
+
+        expect(screen.getByText('1 shared passion')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'Coding' })).toHaveAttribute('href', '/search?passion=Coding');
     });
 });

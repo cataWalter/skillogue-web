@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -14,27 +14,45 @@ import Spinner from '../../components/Spinner';
 import toast from 'react-hot-toast';
 import { useSignIn } from '@clerk/nextjs/legacy';
 
+const PENDING_VERIFY_EMAIL_KEY = 'skillogue:pending-verify-email';
+
 const SignUp: React.FC = () => {
     const [loading, setLoading] = useState<boolean>(false);
     const [googleLoading, setGoogleLoading] = useState<boolean>(false);
     const [email, setEmail] = useState<string>('');
     const [password, setPassword] = useState<string>('');
     const [agreed, setAgreed] = useState<boolean>(false);
+    const [emailError, setEmailError] = useState<string>('');
+    const [passwordError, setPasswordError] = useState<string>('');
+    const [formError, setFormError] = useState<string>('');
+    const [isHydrated, setIsHydrated] = useState<boolean>(false);
     const { signUp } = useAuth();
     const router = useRouter();
     const { signIn: clerkSignIn } = useSignIn();
 
+    useEffect(() => {
+        setIsHydrated(true);
+    }, []);
+
+    const formDisabled = loading || !isHydrated;
+
     const handleGoogleSignUp = async () => {
+        setFormError('');
         setGoogleLoading(true);
         try {
-            await clerkSignIn?.authenticateWithRedirect({
+            if (!clerkSignIn) {
+                throw new Error(signUpCopy.unexpectedError);
+            }
+            await clerkSignIn.authenticateWithRedirect({
                 strategy: 'oauth_google',
                 redirectUrl: `${window.location.origin}/sso-callback`,
                 redirectUrlComplete: '/dashboard',
             });
         } catch (err) {
             console.error('[Google OAuth] sign-up error:', err);
-            toast.error(signUpCopy.unexpectedError, { id: 'google-oauth-error' });
+            const message = err instanceof Error && err.message ? err.message : signUpCopy.unexpectedError;
+            setFormError(message);
+            toast.error(message, { id: 'google-oauth-error' });
             setGoogleLoading(false);
         }
     };
@@ -51,30 +69,47 @@ const SignUp: React.FC = () => {
 
     const handleSignUp = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
+        setFormError('');
+        const trimmedEmail = email.trim();
 
-        if (!email || !password) {
+        if (!trimmedEmail || !password) {
+            if (!trimmedEmail) setEmailError('Email is required.');
+            if (!password) setPasswordError('Password is required.');
             toast.error(signUpCopy.emptyFieldsAlert, { id: 'signup-error' });
             return;
         }
 
         if (!isPasswordValid()) {
+            setPasswordError(signUpCopy.strengthAlert);
             toast.error(signUpCopy.strengthAlert, { id: 'signup-error' });
             return;
         }
 
         if (!agreed) {
+            setFormError(signUpCopy.agreementAlert);
             toast.error(signUpCopy.agreementAlert, { id: 'signup-error' });
             return;
         }
 
         try {
             setLoading(true);
-            await signUp(email, password);
+            const result = await signUp(trimmedEmail, password);
+            if (result && result.requiresEmailVerification === false) {
+                toast.success('Account created! Welcome to Skillogue.', { duration: 4000 });
+                router.push('/onboarding');
+                return;
+            }
+            try {
+                window.sessionStorage.setItem(PENDING_VERIFY_EMAIL_KEY, trimmedEmail);
+            } catch {
+                // Ignore storage errors
+            }
             toast.success(signUpCopy.successAlert, { duration: 6000 });
             router.push('/verify-email');
         } catch (error: unknown) {
             console.error('Signup error:', error);
             const message = error instanceof Error ? error.message : 'An error occurred';
+            setFormError(message);
             toast.error(message, { id: 'signup-error' });
         } finally {
             setLoading(false);
@@ -88,7 +123,7 @@ const SignUp: React.FC = () => {
                 type="button"
                 variant="outline"
                 fullWidth
-                disabled={googleLoading || loading}
+                disabled={googleLoading || formDisabled}
                 onClick={handleGoogleSignUp}
                 className="mb-4 flex items-center justify-center gap-3"
             >
@@ -110,16 +145,19 @@ const SignUp: React.FC = () => {
                 )}
             </Button>
 
-            <div className="relative mb-4">
-                <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-line/20" />
-                </div>
-                <div className="relative flex justify-center text-sm">
-                    <span className="bg-surface px-2 text-faint">{signUpCopy.orContinueWith}</span>
-                </div>
+            <div className="my-5 flex items-center gap-3">
+                <div className="h-px flex-1 bg-line/20" />
+                <span className="text-xs font-medium text-faint">{signUpCopy.orContinueWith}</span>
+                <div className="h-px flex-1 bg-line/20" />
             </div>
 
-            <form onSubmit={handleSignUp} className="space-y-6">
+            {formError && (
+                <div role="alert" className="mb-5 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger-soft">
+                    {formError}
+                </div>
+            )}
+
+            <form onSubmit={handleSignUp} className="space-y-5" noValidate>
                 <Input
                     id="email"
                     name="email"
@@ -127,9 +165,14 @@ const SignUp: React.FC = () => {
                     label={signUpCopy.emailAddress}
                     placeholder={signUpCopy.emailPlaceholder}
                     value={email}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                        setEmail(e.target.value);
+                        if (emailError) setEmailError('');
+                        if (formError) setFormError('');
+                    }}
+                    error={emailError}
                     autoComplete="email"
-                    disabled={loading}
+                    disabled={formDisabled}
                 />
 
                 <div>
@@ -140,9 +183,14 @@ const SignUp: React.FC = () => {
                         label={signUpCopy.password}
                         placeholder={signUpCopy.passwordPlaceholder}
                         value={password}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => setPassword(e.target.value)}
+                        onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
+                            setPassword(e.target.value);
+                            if (passwordError) setPasswordError('');
+                            if (formError) setFormError('');
+                        }}
+                        error={passwordError}
                         autoComplete="new-password"
-                        disabled={loading}
+                        disabled={formDisabled}
                     />
                     <PasswordStrengthMeter password={password} />
                 </div>
@@ -153,7 +201,11 @@ const SignUp: React.FC = () => {
                         name="agreed"
                         type="checkbox"
                         checked={agreed}
-                        onChange={(e) => setAgreed(e.target.checked)}
+                        onChange={(e) => {
+                            setAgreed(e.target.checked);
+                            if (formError) setFormError('');
+                        }}
+                        disabled={formDisabled}
                         className="mt-1 h-4 w-4 rounded border-line/40 bg-surface-secondary text-brand focus:ring-brand"
                     />
                     <label htmlFor="agreed" className="text-sm text-faint">
@@ -163,7 +215,7 @@ const SignUp: React.FC = () => {
 
                 <div id="clerk-captcha" />
 
-                <Button type="submit" disabled={loading} fullWidth>
+                <Button type="submit" disabled={formDisabled} fullWidth>
                     {loading ? (
                         <span className="flex items-center justify-center">
                             <Spinner className="-ml-1 mr-3 h-5 w-5 text-white" />

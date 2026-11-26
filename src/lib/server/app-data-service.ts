@@ -24,6 +24,21 @@ import { DEFAULT_ADMIN_SYSTEM_CONTROLS } from '@/lib/admin-dashboard';
 import { calculateProfileAge, normalizeBirthDate } from '@/lib/profile-age';
 import staticMasterData from '@/lib/static-master-data';
 import { sendPushNotificationToSubscriptions } from '@/lib/server/push-delivery';
+import type { SQLiteColumn, SQLiteTable } from 'drizzle-orm/sqlite-core';
+
+type SaveProfileInput = {
+  first_name?: string | null;
+  last_name?: string | null;
+  about_me?: string | null;
+  age?: number | null;
+  birth_date?: unknown;
+  gender?: string | null;
+  avatar_url?: string | null;
+  location_id?: string | null;
+  location?: { city?: string | null; region?: string | null; country?: string | null } | null;
+  passions?: string[];
+  languages?: string[];
+};
 
 const PRESENCE_TTL_MS = 5 * 60 * 1000;
 const ADMIN_SETTINGS_ID = 'global';
@@ -101,6 +116,7 @@ const normalizeNotificationType = (value: unknown) => {
 export class AppDataService {
   private readonly userId: string | null;
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- kept for call-site compatibility
   constructor(userId?: string | null, _userAgentIgnored?: string) {
     this.userId = userId ?? null;
   }
@@ -167,11 +183,11 @@ export class AppDataService {
     };
   }
 
-  async saveProfile(id: string, data: any) {
+  async saveProfile(id: string, data: SaveProfileInput) {
     return this.saveProfileData(id, data);
   }
 
-  async saveProfileData(id: string, data: any) {
+  async saveProfileData(id: string, data: SaveProfileInput) {
     let locationId = data.location_id ?? null;
 
     if (data.location?.city && data.location?.country) {
@@ -212,6 +228,9 @@ export class AppDataService {
     if (staticMasterData.languages.length > 0) {
       await this.db.insert(languages).values(staticMasterData.languages).onConflictDoNothing();
     }
+    if (staticMasterData.locations.length > 0) {
+      await this.db.insert(locations).values(staticMasterData.locations).onConflictDoNothing();
+    }
 
     // Sync passions
     await this.db.delete(profilePassions).where(eq(profilePassions.profile_id, id));
@@ -219,8 +238,8 @@ export class AppDataService {
       const allPassions = await this.listPassions();
       const inserts = data.passions
         .map((name: string) => allPassions.find((p) => lowerCase(p.name) === lowerCase(name)))
-        .filter(Boolean)
-        .map((p: { id: string }) => ({ id: randomUUID(), profile_id: id, passion_id: p.id }));
+        .filter((p): p is NonNullable<typeof p> => p != null)
+        .map((p) => ({ id: randomUUID(), profile_id: id, passion_id: p.id }));
       if (inserts.length > 0) {
         await this.db.insert(profilePassions).values(inserts);
       }
@@ -232,8 +251,8 @@ export class AppDataService {
       const allLanguages = await this.listLanguages();
       const inserts = data.languages
         .map((name: string) => allLanguages.find((l) => lowerCase(l.name) === lowerCase(name)))
-        .filter(Boolean)
-        .map((l: { id: string }) => ({ id: randomUUID(), profile_id: id, language_id: l.id }));
+        .filter((l): l is NonNullable<typeof l> => l != null)
+        .map((l) => ({ id: randomUUID(), profile_id: id, language_id: l.id }));
       if (inserts.length > 0) {
         await this.db.insert(profileLanguages).values(inserts);
       }
@@ -330,17 +349,63 @@ export class AppDataService {
 
     const profileIds = favRows.map((f) => f.favorite_id);
     const profileRows = await this.db.select().from(profiles).where(inArray(profiles.id, profileIds));
+    if (profileRows.length === 0) return [];
+
+    const hasLocations = profileRows.some((p) => Boolean(p.location_id));
+    const [passionRows, languageRows, allLocations] = await Promise.all([
+      this.db
+        .select({
+          profile_id: profilePassions.profile_id,
+          name: passions.name,
+        })
+        .from(profilePassions)
+        .innerJoin(passions, eq(profilePassions.passion_id, passions.id))
+        .where(inArray(profilePassions.profile_id, profileIds)),
+      this.db
+        .select({
+          profile_id: profileLanguages.profile_id,
+          name: languages.name,
+        })
+        .from(profileLanguages)
+        .innerJoin(languages, eq(profileLanguages.language_id, languages.id))
+        .where(inArray(profileLanguages.profile_id, profileIds)),
+      hasLocations ? this.listLocations() : Promise.resolve([]),
+    ]);
+
     const profileById = new Map(profileRows.map((p) => [p.id, p]));
+    const locById = new Map(allLocations.map((l) => [l.id, l]));
+
+    const passionsByProfile = new Map<string, string[]>();
+    for (const row of passionRows) {
+      const list = passionsByProfile.get(row.profile_id) ?? [];
+      list.push(row.name);
+      passionsByProfile.set(row.profile_id, list);
+    }
+
+    const languagesByProfile = new Map<string, string[]>();
+    for (const row of languageRows) {
+      const list = languagesByProfile.get(row.profile_id) ?? [];
+      list.push(row.name);
+      languagesByProfile.set(row.profile_id, list);
+    }
 
     return favRows
       .map((f) => profileById.get(f.favorite_id))
-      .filter((p): p is NonNullable<typeof p> => p != null);
-  }
-
-  private async getSavedProfiles() {
-    const userId = this.requireUserId();
-    const profiles = await this.loadSavedProfiles(userId);
-    return { data: profiles, error: null };
+      .filter((p): p is NonNullable<typeof p> => p != null)
+      .map((p) => {
+        const loc = p.location_id ? locById.get(p.location_id) : null;
+        const computedAge = calculateProfileAge(p);
+        return {
+          ...p,
+          location: p.show_location === false ? null : (loc ? buildLocationLabel(loc) : null),
+          age: p.show_age === false ? null : computedAge,
+          profile_languages: languagesByProfile.get(p.id) ?? [],
+          profilepassions: passionsByProfile.get(p.id) ?? [],
+          is_private: p.is_private ?? false,
+          show_age: p.show_age ?? true,
+          show_location: p.show_location ?? true,
+        };
+      });
   }
 
   // ─── Block / Unblock ──────────────────────────────────────────────────────
@@ -364,7 +429,7 @@ export class AppDataService {
     }));
   }
 
-  private async isBlocked(targetId: string) {
+  async isBlocked(targetId: string) {
     const userId = this.requireUserId();
     const [row] = await this.db
       .select()
@@ -374,7 +439,7 @@ export class AppDataService {
     return { data: Boolean(row), error: null };
   }
 
-  private async isBlockedBy(targetId: string) {
+  async isBlockedBy(targetId: string) {
     const userId = this.requireUserId();
     const [row] = await this.db
       .select()
@@ -384,7 +449,7 @@ export class AppDataService {
     return { data: Boolean(row), error: null };
   }
 
-  private async blockUser(targetId: string) {
+  async blockUser(targetId: string) {
     const userId = this.requireUserId();
     const [existing] = await this.db
       .select()
@@ -397,7 +462,7 @@ export class AppDataService {
     return { data: true, error: null };
   }
 
-  private async unblockUser(targetId: string) {
+  async unblockUser(targetId: string) {
     const userId = this.requireUserId();
     await this.db
       .delete(blockedUsers)
@@ -700,7 +765,7 @@ export class AppDataService {
 
   // ─── Presence ─────────────────────────────────────────────────────────────
 
-  private async trackPresence(_requestedUserId?: string, requestedOnlineAt?: string) {
+  async trackPresence(requestedOnlineAt?: string) {
     const userId = this.requireUserId();
     const onlineAt =
       typeof requestedOnlineAt === 'string' && !Number.isNaN(Date.parse(requestedOnlineAt))
@@ -715,13 +780,13 @@ export class AppDataService {
     return { data: { user_id: userId, online_at: onlineAt }, error: null };
   }
 
-  private async clearPresence(_requestedUserId?: string) {
+  async clearPresence() {
     const userId = this.requireUserId();
     await this.db.delete(userPresence).where(eq(userPresence.user_id, userId));
     return { data: true, error: null };
   }
 
-  private async getOnlineUsers() {
+  async getOnlineUsers() {
     const cutoff = new Date(Date.now() - PRESENCE_TTL_MS).toISOString();
     const activeRows = await this.db
       .select()
@@ -948,20 +1013,20 @@ export class AppDataService {
     return {
       user: {
         ...baseUser,
-        aboutMe: (profile as any).about_me ?? null,
-        age: (profile as any).age ?? null,
-        gender: (profile as any).gender ?? null,
-        passions: Array.isArray((profile as any).passions) ? (profile as any).passions : [],
-        languages: Array.isArray((profile as any).languages) ? (profile as any).languages : [],
-        isPrivate: (profile as any).is_private ?? false,
+        aboutMe: profile.about_me ?? null,
+        age: profile.age ?? null,
+        gender: profile.gender ?? null,
+        passions: Array.isArray(profile.passions) ? profile.passions : [],
+        languages: Array.isArray(profile.languages) ? profile.languages : [],
+        isPrivate: profile.is_private ?? false,
       },
       messages: msgs.map((m) => ({
         id: m.id,
         createdAt: m.created_at,
-        direction: (m as any).direction,
+        direction: m.direction,
         content: m.content,
-        sender: { id: m.sender_id, firstName: (m as any).sender?.first_name ?? null, lastName: (m as any).sender?.last_name ?? null },
-        receiver: { id: m.receiver_id, firstName: (m as any).receiver?.first_name ?? null, lastName: (m as any).receiver?.last_name ?? null },
+        sender: { id: m.sender_id, firstName: m.sender.first_name ?? null, lastName: m.sender.last_name ?? null },
+        receiver: { id: m.receiver_id, firstName: m.receiver.first_name ?? null, lastName: m.receiver.last_name ?? null },
       })),
       savedSearches: searches.map((s) => ({
         id: s.id,
@@ -979,7 +1044,7 @@ export class AppDataService {
         id: b.id,
         blockedId: b.blocked_id,
         createdAt: b.created_at,
-        profile: (b as any).profile ?? null,
+        profile: b.profile ?? null,
       })),
       verificationHistory: verifs.map((v) => ({
         id: v.id,
@@ -1074,7 +1139,7 @@ export class AppDataService {
 
   // ─── Search / Discovery ───────────────────────────────────────────────────
 
-  private async searchProfiles(filters: Record<string, any>) {
+  async searchProfiles(filters: Record<string, unknown>) {
     const currentUserId = filters.p_current_user_id ? String(filters.p_current_user_id) : null;
     const queryText = lowerCase(filters.p_query);
     const locationQuery = lowerCase(filters.p_location);
@@ -1111,12 +1176,37 @@ export class AppDataService {
       if (matchedLocationIds.length === 0) return { data: [], error: null };
     }
 
-    // Fetch all profiles (batched server-side filtering for SQLite/Turso)
-    const allProfileRows = await this.db.select().from(profiles).orderBy(desc(profiles.created_at));
-    const allPassionRows = await this.db.select().from(profilePassions);
-    const allLanguageRows = await this.db.select().from(profileLanguages);
-    const allPassions = await this.listPassions();
-    const allLanguages = await this.listLanguages();
+    // Fetch candidate profiles with SQL-level pre-filtering where possible
+    const sqlConditions = [];
+    if (currentUserId) {
+      sqlConditions.push(ne(profiles.id, currentUserId));
+      const excludedIds = unique([...blockedByCurrent, ...blockedCurrent]);
+      if (excludedIds.length > 0) {
+        sqlConditions.push(sql`${profiles.id} NOT IN (${sql.join(excludedIds.map((id) => sql`${id}`), sql`, `)})`);
+      }
+    }
+    if (matchedLocationIds) {
+      sqlConditions.push(inArray(profiles.location_id, matchedLocationIds));
+    }
+
+    const baseProfilesQuery = this.db.select().from(profiles).$dynamic();
+    const candidateProfileRows = await (
+      sqlConditions.length > 0
+        ? baseProfilesQuery.where(and(...sqlConditions))
+        : baseProfilesQuery
+    ).orderBy(desc(profiles.created_at));
+
+    if (candidateProfileRows.length === 0) {
+      return { data: [], error: null };
+    }
+
+    const candidateIds = candidateProfileRows.map((p) => p.id);
+    const [allPassionRows, allLanguageRows, allPassions, allLanguages] = await Promise.all([
+      this.db.select().from(profilePassions).where(inArray(profilePassions.profile_id, candidateIds)),
+      this.db.select().from(profileLanguages).where(inArray(profileLanguages.profile_id, candidateIds)),
+      this.listPassions(),
+      this.listLanguages(),
+    ]);
 
     const passionNameById = new Map(allPassions.map((p) => [p.id, p.name]));
     const languageNameById = new Map(allLanguages.map((l) => [l.id, l.name]));
@@ -1141,9 +1231,9 @@ export class AppDataService {
       languageNamesByProfile.set(row.profile_id, names);
     }
 
-    const results: any[] = [];
+    const results = [];
 
-    for (const p of allProfileRows) {
+    for (const p of candidateProfileRows) {
       if (currentUserId && p.id === currentUserId) continue;
       if (currentUserId && (blockedByCurrent.has(p.id) || blockedCurrent.has(p.id))) continue;
       if (matchedLocationIds && !matchedLocationIds.includes(p.location_id ?? '')) continue;
@@ -1190,27 +1280,75 @@ export class AppDataService {
     return { data: results.slice(offset, offset + limit), error: null };
   }
 
-  private async getSuggestedProfiles(currentUserId: string, limit: number) {
-    const currentPassions = await this.db
-      .select()
-      .from(profilePassions)
-      .where(eq(profilePassions.profile_id, currentUserId));
-    const currentPassionIds = new Set(currentPassions.map((r) => r.passion_id));
+  async getSuggestedProfiles(currentUserId: string, limit: number) {
+    const [currentPassions, bbc, bc] = await Promise.all([
+      this.db
+        .select({ passion_id: profilePassions.passion_id })
+        .from(profilePassions)
+        .where(eq(profilePassions.profile_id, currentUserId)),
+      this.db
+        .select({ id: blockedUsers.blocked_id })
+        .from(blockedUsers)
+        .where(eq(blockedUsers.blocker_id, currentUserId)),
+      this.db
+        .select({ id: blockedUsers.blocker_id })
+        .from(blockedUsers)
+        .where(eq(blockedUsers.blocked_id, currentUserId)),
+    ]);
 
-    const searchResult = await this.searchProfiles({ p_current_user_id: currentUserId, p_limit: 500, p_offset: 0 });
-    const allData = (searchResult.data as any[]) ?? [];
-    const allPassionRows = await this.db.select().from(profilePassions);
-    const passionIdsByProfile = new Map<string, string[]>();
-    for (const row of allPassionRows) {
-      const ids = passionIdsByProfile.get(row.profile_id) ?? [];
-      ids.push(row.passion_id);
-      passionIdsByProfile.set(row.profile_id, ids);
+    const currentPassionIds = currentPassions.map((r) => r.passion_id);
+    if (currentPassionIds.length === 0) {
+      return { data: [], error: null };
     }
 
-    const suggestions = allData
+    const excludedIds = new Set<string>([
+      currentUserId,
+      ...bbc.map((r) => r.id),
+      ...bc.map((r) => r.id),
+    ]);
+
+    // Find only profiles that share at least one passion with the current user
+    const sharedRows = await this.db
+      .select({
+        profile_id: profilePassions.profile_id,
+        passion_id: profilePassions.passion_id,
+      })
+      .from(profilePassions)
+      .where(inArray(profilePassions.passion_id, currentPassionIds));
+
+    const sharedCountByProfile = new Map<string, number>();
+    for (const row of sharedRows) {
+      if (excludedIds.has(row.profile_id)) continue;
+      sharedCountByProfile.set(row.profile_id, (sharedCountByProfile.get(row.profile_id) ?? 0) + 1);
+    }
+
+    const candidateIds = Array.from(sharedCountByProfile.keys());
+    if (candidateIds.length === 0) {
+      return { data: [], error: null };
+    }
+
+    const [candidateProfiles, allLocations] = await Promise.all([
+      this.db.select().from(profiles).where(inArray(profiles.id, candidateIds)),
+      this.listLocations(),
+    ]);
+    const locById = new Map(allLocations.map((l) => [l.id, l]));
+
+    const suggestions = candidateProfiles
       .map((p) => {
-        const shared = (passionIdsByProfile.get(String(p.id)) ?? []).filter((id) => currentPassionIds.has(id)).length;
-        return { ...p, shared_passions_count: shared };
+        const loc = p.location_id ? locById.get(p.location_id) : null;
+        return {
+          id: p.id,
+          first_name: p.first_name,
+          last_name: p.last_name,
+          about_me: p.about_me,
+          location: p.show_location === false ? null : (loc ? buildLocationLabel(loc) : null),
+          age: p.show_age === false ? null : calculateProfileAge(p),
+          gender: p.gender,
+          created_at: p.created_at,
+          last_login: p.last_login,
+          is_private: p.is_private ?? false,
+          shared_passions_count: sharedCountByProfile.get(p.id) ?? 0,
+        };
       })
       .filter((p) => p.shared_passions_count > 0)
       .sort((a, b) => b.shared_passions_count - a.shared_passions_count || (b.created_at ?? '').localeCompare(a.created_at ?? ''))
@@ -1219,7 +1357,7 @@ export class AppDataService {
     return { data: suggestions, error: null };
   }
 
-  private async getConversations(currentUserId: string) {
+  async getConversations(currentUserId: string) {
     const allMessages = await this.db
       .select()
       .from(messages)
@@ -1236,24 +1374,40 @@ export class AppDataService {
     const peerProfiles = peerIds.length > 0 ? await this.db.select().from(profiles).where(inArray(profiles.id, peerIds)) : [];
     const profileById = new Map(peerProfiles.map((p) => [p.id, p]));
 
-    const conversations = Array.from(conversationMap.entries()).map(([peerId, lastMsg]) => ({
-      peer_id: peerId,
-      peer: profileById.get(peerId) ?? { id: peerId, first_name: null, last_name: null },
-      last_message: lastMsg,
-      unread_count: allMessages.filter(
+    const conversations = Array.from(conversationMap.entries()).map(([peerId, lastMsg]) => {
+      const peer = profileById.get(peerId) ?? {
+        id: peerId,
+        first_name: null,
+        last_name: null,
+        avatar_url: null,
+      };
+      const unreadCount = allMessages.filter(
         (m) => m.sender_id === peerId && m.receiver_id === currentUserId && !m.read_at
-      ).length,
-    }));
+      ).length;
+
+      return {
+        conversation_id: peerId,
+        user_id: peerId,
+        first_name: peer.first_name,
+        last_name: peer.last_name,
+        full_name: buildDisplayName(peer),
+        avatar_url: peer.avatar_url ?? null,
+        last_message: lastMsg.content,
+        last_message_time: lastMsg.created_at,
+        unread: unreadCount,
+        unread_count: unreadCount,
+      };
+    });
 
     return { data: conversations, error: null };
   }
 
-  private async getRecentConversations(currentUserId: string) {
+  async getRecentConversations(currentUserId: string) {
     const result = await this.getConversations(currentUserId);
-    return { data: (result.data as any[]).slice(0, 5), error: result.error };
+    return { data: result.data.slice(0, 5), error: result.error };
   }
 
-  private async markMessagesAsRead(senderId: string, receiverId: string) {
+  async markMessagesAsRead(senderId: string, receiverId: string) {
     const resolvedReceiverId = receiverId || this.requireUserId();
     await this.db
       .update(messages)
@@ -1262,7 +1416,7 @@ export class AppDataService {
     return { data: true, error: null };
   }
 
-  private async isSaved(targetId: string) {
+  async isSaved(targetId: string) {
     const userId = this.requireUserId();
     const [row] = await this.db
       .select()
@@ -1272,13 +1426,13 @@ export class AppDataService {
     return { data: Boolean(row), error: null };
   }
 
-  private async saveProfileToFavorites(targetId: string) {
+  async saveProfileToFavorites(targetId: string) {
     const userId = this.requireUserId();
     await this.toggleFavorite(userId, targetId);
     return { data: true, error: null };
   }
 
-  private async unsaveProfile(targetId: string) {
+  async unsaveProfile(targetId: string) {
     const userId = this.requireUserId();
     await this.db
       .delete(favorites)
@@ -1286,18 +1440,18 @@ export class AppDataService {
     return { data: true, error: null };
   }
 
-  private async getDistinctCountries() {
+  async getDistinctCountries() {
     const locs = await this.listLocations();
     return { data: unique(locs.map((l) => l.country).filter(Boolean)).sort().map((c) => ({ country: c })), error: null };
   }
 
-  private async getDistinctRegions(country?: string) {
+  async getDistinctRegions(country?: string) {
     const locs = await this.listLocations();
     const filtered = country ? locs.filter((l) => l.country === country) : locs;
     return { data: unique(filtered.map((l) => l.region).filter(Boolean)).sort().map((r) => ({ region: r })), error: null };
   }
 
-  private async getDistinctCities(country?: string, region?: string) {
+  async getDistinctCities(country?: string, region?: string) {
     const locs = await this.listLocations();
     const filtered = locs.filter((l) => (!country || l.country === country) && (!region || l.region === region));
     return { data: unique(filtered.map((l) => l.city).filter(Boolean)).sort().map((c) => ({ city: c })), error: null };
@@ -1330,7 +1484,7 @@ export class AppDataService {
     limit?: number | null;
     single?: boolean;
     maybeSingle?: boolean;
-    payload?: any;
+    payload?: unknown;
   }) {
     switch (collection) {
       case 'profiles': {
@@ -1390,7 +1544,7 @@ export class AppDataService {
         if (op.action === 'insert' && op.payload) {
           const [inserted] = await this.db
             .insert(savedSearches)
-            .values({ id: randomUUID(), ...op.payload })
+            .values({ id: randomUUID(), ...op.payload } as typeof savedSearches.$inferInsert)
             .returning();
           return { data: inserted ?? null, error: null };
         }
@@ -1453,6 +1607,7 @@ export class AppDataService {
             .select({
               id: messages.id,
               created_at: messages.created_at,
+              read_at: messages.read_at,
               sender_id: messages.sender_id,
               receiver_id: messages.receiver_id,
               content: messages.content,
@@ -1545,7 +1700,7 @@ export class AppDataService {
         if (op.action === 'insert' && op.payload) {
           const [inserted] = await this.db
             .insert(messages)
-            .values({ id: randomUUID(), ...op.payload })
+            .values({ id: randomUUID(), ...op.payload } as typeof messages.$inferInsert)
             .returning();
           return { data: inserted ?? null, error: null };
         }
@@ -1557,79 +1712,8 @@ export class AppDataService {
     return { data: null, error: { message: `Unsupported operation: ${collection}.${op.action}` } };
   }
 
-  // ─── Compat RPC (used by /api/internal/rpc) ───────────────────────────────
-
-  async executeCompatRpc(name: string, args?: Record<string, any>) {
-    switch (name) {
-      case 'get_distinct_countries':
-        return this.getDistinctCountries();
-      case 'get_distinct_regions':
-        return this.getDistinctRegions(args?.p_country);
-      case 'get_distinct_cities':
-        return this.getDistinctCities(args?.p_country, args?.p_region);
-      case 'is_blocked':
-        return this.isBlocked(String(args?.target_id ?? ''));
-      case 'is_blocked_by':
-        return this.isBlockedBy(String(args?.target_id ?? ''));
-      case 'block_user':
-        return this.blockUser(String(args?.target_id ?? ''));
-      case 'unblock_user':
-        return this.unblockUser(String(args?.target_id ?? ''));
-      case 'list_blocked_users':
-        return { data: await this.listBlockedUsers(args?.user_id ?? undefined), error: null };
-      case 'is_saved':
-        return this.isSaved(String(args?.target_id ?? ''));
-      case 'save_profile':
-        return this.saveProfileToFavorites(String(args?.target_id ?? ''));
-      case 'unsave_profile':
-        return this.unsaveProfile(String(args?.target_id ?? ''));
-      case 'get_saved_profiles':
-        return this.getSavedProfiles();
-      case 'get_conversations':
-        return this.getConversations(String(args?.current_user_id ?? ''));
-      case 'get_recent_conversations':
-        return this.getRecentConversations(String(args?.current_user_id ?? ''));
-      case 'mark_messages_as_read':
-        return this.markMessagesAsRead(
-          String(args?.sender_id_param ?? args?.sender_id ?? ''),
-          String(args?.receiver_id_param ?? args?.receiver_id ?? '')
-        );
-      case 'track_presence':
-        return this.trackPresence(String(args?.user_id ?? ''), args?.online_at);
-      case 'clear_presence':
-        return this.clearPresence(String(args?.user_id ?? ''));
-      case 'get_online_users':
-        return this.getOnlineUsers();
-      case 'search_profiles':
-        return this.searchProfiles(args ?? {});
-      case 'get_suggested_profiles':
-        return this.getSuggestedProfiles(String(args?.current_user_id ?? ''), Number(args?.p_limit ?? 5));
-      case 'get_profile_passions': {
-        const profileId = String(args?.profile_id ?? '');
-        const rows = await this.db
-          .select({ name: passions.name })
-          .from(profilePassions)
-          .innerJoin(passions, eq(profilePassions.passion_id, passions.id))
-          .where(eq(profilePassions.profile_id, profileId))
-          .orderBy(asc(passions.name));
-        return { data: rows.map((r) => r.name), error: null };
-      }
-      case 'get_profile_languages': {
-        const profileId = String(args?.profile_id ?? '');
-        const rows = await this.db
-          .select({ name: languages.name })
-          .from(profileLanguages)
-          .innerJoin(languages, eq(profileLanguages.language_id, languages.id))
-          .where(eq(profileLanguages.profile_id, profileId))
-          .orderBy(asc(languages.name));
-        return { data: rows.map((r) => r.name), error: null };
-      }
-      default:
-        return { data: null, error: { message: `Unsupported RPC: ${name}` } };
-    }
-  }
-
-  async executeCompatQuery(_query: any, _params?: any[]) {
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- compatibility stub; arguments are intentionally ignored
+  async executeCompatQuery(_query: unknown, _params?: unknown[]) {
     return { data: null, error: null };
   }
 
@@ -1637,7 +1721,7 @@ export class AppDataService {
 
   async listDocuments(collectionId: string) {
     // Generic listing is used by admin routes
-    const tableMap: Record<string, any> = {
+    const tableMap: Record<string, SQLiteTable> = {
       profiles, locations, passions, languages, profilePassions, profileLanguages,
       favorites, blockedUsers, messages, userPresence, savedSearches,
       notifications, reports, verificationRequests, pushSubscriptions, adminSettings, contactRequests,
@@ -1650,7 +1734,7 @@ export class AppDataService {
   }
 
   async deleteDocument(collectionId: string, documentId: string) {
-    const tableMap: Record<string, any> = {
+    const tableMap: Record<string, SQLiteTable> = {
       profiles, locations, passions, languages,
       profile_passions: profilePassions, profile_languages: profileLanguages,
       favorites, blocked_users: blockedUsers, messages,
@@ -1661,7 +1745,9 @@ export class AppDataService {
     };
     const table = tableMap[collectionId];
     if (!table) return { success: false };
-    await this.db.delete(table).where(eq((table as any).id, documentId));
+    const idColumn = (table as { id?: SQLiteColumn }).id;
+    if (!idColumn) return { success: false };
+    await this.db.delete(table).where(eq(idColumn, documentId));
     return { success: true };
   }
 }

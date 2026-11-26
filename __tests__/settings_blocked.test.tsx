@@ -1,14 +1,29 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import BlockedUsersPage from '../src/app/settings/blocked/page';
-import { appClient } from '../src/lib/appClient';
 import { settingsCopy } from '../src/lib/app-copy';
 import toast from 'react-hot-toast';
 
+// eslint-disable-next-line no-var -- var is required: jest.mock factories read this before let/const initialize
+var mockRpc: jest.Mock;
+
+function getMockRpc() {
+  if (!mockRpc) {
+    mockRpc = jest.fn();
+  }
+
+  return mockRpc;
+}
+
 jest.mock('../src/lib/appClient', () => ({
   appClient: {
-    rpc: jest.fn(),
+    rpc: getMockRpc(),
   },
+}));
+
+jest.mock('../src/lib/client/social-client', () => ({
+  listBlockedUsers: jest.fn(() => getMockRpc()('list_blocked_users')),
+  unblockUser: jest.fn((targetId: string) => getMockRpc()('unblock_user', { target_id: targetId })),
 }));
 
 jest.mock('../src/components/Avatar', () => ({
@@ -32,7 +47,7 @@ describe('BlockedUsersPage', () => {
   });
 
   it('loads blocked users through the blocked-users RPC', async () => {
-    (appClient.rpc as jest.Mock).mockResolvedValueOnce({
+    getMockRpc().mockResolvedValueOnce({
       data: [
         {
           blocked_id: 'user-1',
@@ -50,7 +65,7 @@ describe('BlockedUsersPage', () => {
     render(<BlockedUsersPage />);
 
     await waitFor(() => {
-      expect(appClient.rpc).toHaveBeenCalledWith('list_blocked_users');
+      expect(getMockRpc()).toHaveBeenCalledWith('list_blocked_users');
       expect(screen.getByText('Cata Walter')).toBeInTheDocument();
     });
 
@@ -58,7 +73,7 @@ describe('BlockedUsersPage', () => {
   });
 
   it('unblocks a user through the unblock RPC and removes the row', async () => {
-    (appClient.rpc as jest.Mock)
+    getMockRpc()
       .mockResolvedValueOnce({
         data: [
           {
@@ -87,7 +102,7 @@ describe('BlockedUsersPage', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Unblock' }));
 
     await waitFor(() => {
-      expect(appClient.rpc).toHaveBeenCalledWith('unblock_user', { target_id: 'user-1' });
+      expect(getMockRpc()).toHaveBeenCalledWith('unblock_user', { target_id: 'user-1' });
       expect(screen.queryByText('Cata Walter')).not.toBeInTheDocument();
     });
 
@@ -95,7 +110,7 @@ describe('BlockedUsersPage', () => {
   });
 
   it('falls back to the blocked id when profile hydration is missing', async () => {
-    (appClient.rpc as jest.Mock).mockResolvedValueOnce({
+    getMockRpc().mockResolvedValueOnce({
       data: [
         {
           blocked_id: 'cata.walter@gmail.com',
@@ -113,7 +128,7 @@ describe('BlockedUsersPage', () => {
   });
 
   it('shows the empty state when the blocked-users RPC returns a non-array payload', async () => {
-    (appClient.rpc as jest.Mock).mockResolvedValueOnce({
+    getMockRpc().mockResolvedValueOnce({
       data: null,
       error: null,
     });
@@ -129,7 +144,7 @@ describe('BlockedUsersPage', () => {
 
   it('logs and toasts when loading blocked users fails', async () => {
     const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
-    (appClient.rpc as jest.Mock).mockResolvedValueOnce({
+    getMockRpc().mockResolvedValueOnce({
       data: null,
       error: new Error('load failed'),
     });
@@ -146,7 +161,7 @@ describe('BlockedUsersPage', () => {
   });
 
   it('does not call the unblock RPC when the confirmation is cancelled', async () => {
-    (appClient.rpc as jest.Mock).mockResolvedValueOnce({
+    getMockRpc().mockResolvedValueOnce({
       data: [
         {
           blocked_id: 'user-1',
@@ -170,14 +185,14 @@ describe('BlockedUsersPage', () => {
   expect(within(dialog).getByText(settingsCopy.blocked.unblockConfirm('Cata Walter'))).toBeInTheDocument();
   fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
-    expect(appClient.rpc).toHaveBeenCalledTimes(1);
-    expect(appClient.rpc).not.toHaveBeenCalledWith('unblock_user', { target_id: 'user-1' });
+    expect(getMockRpc()).toHaveBeenCalledTimes(1);
+    expect(getMockRpc()).not.toHaveBeenCalledWith('unblock_user', { target_id: 'user-1' });
     expect(screen.getByText('Cata Walter')).toBeInTheDocument();
   });
 
   it('surfaces the unblock error message when the RPC fails with an Error', async () => {
     const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
-    (appClient.rpc as jest.Mock)
+    getMockRpc()
       .mockResolvedValueOnce({
         data: [
           {
@@ -212,7 +227,7 @@ describe('BlockedUsersPage', () => {
 
   it('uses the fallback unblock error when the RPC rejects with a non-Error payload', async () => {
     const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
-    (appClient.rpc as jest.Mock)
+    getMockRpc()
       .mockResolvedValueOnce({
         data: [
           {

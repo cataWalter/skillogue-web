@@ -1,3 +1,4 @@
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- CommonJS script (package.json has no "type": "module")
 const { webkit } = require('@playwright/test');
 
 (async () => {

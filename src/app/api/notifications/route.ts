@@ -1,8 +1,8 @@
 import { auth } from '@clerk/nextjs/server';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { AppDataService } from '@/lib/server/app-data-service';
 
-export async function GET(_request: NextRequest) {
+export async function GET() {
   const { userId } = await auth();
   if (!userId) {
     return NextResponse.json({ error: 'Not authenticated.' }, { status: 401 });

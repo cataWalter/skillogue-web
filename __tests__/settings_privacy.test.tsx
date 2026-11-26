@@ -74,7 +74,7 @@ describe('PrivacySettings', () => {
       is_private: false,
       show_age: undefined,
       show_location: undefined,
-    } as any;
+    } as unknown as typeof mockPrivacyData;
 
     render(<PrivacySettings />);
 

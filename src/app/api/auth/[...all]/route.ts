@@ -1,33 +1,21 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 
 export const runtime = 'nodejs';
 
 const jsonError = (message: string, status = 400) => NextResponse.json({ message }, { status });
 
-export async function GET(
-  _request: NextRequest,
-  _context: { params: Promise<{ all: string[] }> }
-) {
+export async function GET() {
   return jsonError('Not found.', 404);
 }
 
-export async function POST(
-  _request: NextRequest,
-  _context: { params: Promise<{ all: string[] }> }
-) {
+export async function POST() {
   return jsonError('Use Clerk client-side auth. This route is no longer active.', 410);
 }
 
-export async function PUT(
-  _request: NextRequest,
-  _context: { params: Promise<{ all: string[] }> }
-) {
+export async function PUT() {
   return jsonError('Use Clerk client-side auth. This route is no longer active.', 410);
 }
 
-export async function DELETE(
-  _request: NextRequest,
-  _context: unknown
-) {
+export async function DELETE() {
   return jsonError('Use Clerk client-side auth. This route is no longer active.', 410);
 }

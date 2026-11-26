@@ -26,7 +26,7 @@ export function useProfileGate() {
 
         const checkProfile = async () => {
             const { data, error } = await appClient
-                .from('profiles')
+                .from<{ first_name: string | null }>('profiles')
                 .select('first_name')
                 .eq('id', user.id)
                 .maybeSingle();

@@ -34,8 +34,8 @@ describe('profile actions', () => {
 
   describe('updateProfile', () => {
     beforeEach(() => {
-      const { getCurrentUserFromCookies } = require('../../src/lib/server/current-user');
-      const { AppDataService } = require('../../src/lib/server/app-data-service');
+      const { getCurrentUserFromCookies } = jest.requireMock('../../src/lib/server/current-user');
+      const { AppDataService } = jest.requireMock('../../src/lib/server/app-data-service');
       getCurrentUserFromCookies.mockResolvedValue({ id: 'user-123' });
       AppDataService.mockImplementation(() => ({
         saveProfileData: jest.fn().mockResolvedValue(undefined),
@@ -113,7 +113,7 @@ describe('profile actions', () => {
     });
 
     it('should return not authenticated when the current user is missing', async () => {
-      const { getCurrentUserFromCookies } = require('../../src/lib/server/current-user');
+      const { getCurrentUserFromCookies } = jest.requireMock('../../src/lib/server/current-user');
       getCurrentUserFromCookies.mockResolvedValueOnce(null);
 
       const result = await updateProfile({
@@ -131,7 +131,7 @@ describe('profile actions', () => {
     });
 
     it('should return a service error when saving the profile fails', async () => {
-      const { AppDataService } = require('../../src/lib/server/app-data-service');
+      const { AppDataService } = jest.requireMock('../../src/lib/server/app-data-service');
       AppDataService.mockImplementation(() => ({
         saveProfileData: jest.fn().mockRejectedValueOnce(new Error('save failed')),
       }));

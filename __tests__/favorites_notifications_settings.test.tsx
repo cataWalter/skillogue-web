@@ -6,7 +6,17 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import FavoritesClient from '../src/app/favorites/FavoritesClient';
 import NotificationsPage from '../src/app/notifications/page';
 import SettingsPageContent from '../src/app/settings/SettingsPageContent';
-import { appClient } from '../src/lib/appClient';
+
+// eslint-disable-next-line no-var -- var is required: jest.mock factories read this before let/const initialize
+var mockRpc: jest.Mock;
+
+function getMockRpc() {
+  if (!mockRpc) {
+    mockRpc = jest.fn();
+  }
+
+  return mockRpc;
+}
 
 const mockPush = jest.fn();
 const mockMarkAsRead = jest.fn();
@@ -37,8 +47,12 @@ jest.mock('../src/lib/appClient', () => ({
       getUser: jest.fn(),
     },
     from: jest.fn(),
-    rpc: jest.fn(),
+    rpc: getMockRpc(),
   },
+}));
+
+jest.mock('../src/lib/client/social-client', () => ({
+  unsaveProfile: jest.fn((targetId: string) => getMockRpc()('unsave_profile', { target_id: targetId })),
 }));
 
 
@@ -71,8 +85,6 @@ jest.mock('react-hot-toast', () => ({
 }));
 
 describe('Favorites integration tests', () => {
-  const mockRpc = appClient.rpc as jest.Mock;
-
   const mockFavorites = [
     {
       id: 'user-456',
@@ -94,7 +106,6 @@ describe('Favorites integration tests', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockPush.mockClear();
-    window.confirm = jest.fn();
   });
 
   it('loads and displays favorites', () => {
@@ -105,7 +116,7 @@ describe('Favorites integration tests', () => {
 
   it('displays empty state when no favorites', () => {
     render(<FavoritesClient initialFavorites={[]} />);
-    expect(screen.getByText(/haven't saved any profiles/i)).toBeInTheDocument();
+    expect(screen.getByText(/No saved profiles yet/i)).toBeInTheDocument();
     expect(screen.getByText(/Find People/i)).toBeInTheDocument();
   });
 
@@ -116,7 +127,7 @@ describe('Favorites integration tests', () => {
 
   it('removes a user from favorites', async () => {
     let unsaveCalled = false;
-    mockRpc.mockImplementation((fn: string) => {
+    getMockRpc().mockImplementation((fn: string) => {
       if (fn === 'unsave_profile') {
         unsaveCalled = true;
         return Promise.resolve({ data: null, error: null });
@@ -124,12 +135,12 @@ describe('Favorites integration tests', () => {
       return Promise.resolve({ data: null, error: null });
     });
 
-    (window.confirm as jest.Mock).mockReturnValue(true);
-
     render(<FavoritesClient initialFavorites={mockFavorites} />);
     expect(screen.getByText('Alice Wonderland')).toBeInTheDocument();
 
     fireEvent.click(screen.getByTitle(/Remove from Favorites/i));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: /Remove from Favorites/i }));
 
     await waitFor(() => {
       expect(unsaveCalled).toBe(true);

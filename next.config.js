@@ -33,8 +33,8 @@ const securityHeaders = [
       // DiceBear avatars; Clerk avatar CDN; data: for inline SVGs; blob: for generated content
       "img-src 'self' data: blob: https://api.dicebear.com https://img.clerk.com",
       "font-src 'self'",
-      // Clerk API + hosted auth flows
-      "connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com wss://*.clerk.accounts.dev",
+      // Clerk API + hosted auth flows + telemetry + Turnstile CAPTCHA
+      "connect-src 'self' https://*.clerk.accounts.dev https://*.clerk.com wss://*.clerk.accounts.dev https://clerk-telemetry.com https://challenges.cloudflare.com",
       // Clerk hosted sign-in/sign-up iframes
       "frame-src 'self' https://*.clerk.accounts.dev https://*.clerk.com https://challenges.cloudflare.com",
       // Service worker registration
@@ -60,29 +60,12 @@ const nextConfig = {
     ],
   },
   async headers() {
-    const rules = [
+    return [
       {
-        // Apply security headers to all routes
         source: '/(.*)',
         headers: securityHeaders,
       },
     ];
-
-    // Only set immutable cache headers for static chunks in production.
-    // Next.js dev server manages its own caching and warns about overrides.
-    if (process.env.NODE_ENV === 'production') {
-      rules.push({
-        source: '/_next/static/(.*)',
-        headers: [
-          {
-            key: 'Cache-Control',
-            value: 'public, max-age=31536000, immutable',
-          },
-        ],
-      });
-    }
-
-    return rules;
   },
   ...(process.env.E2E_MODE
     ? {

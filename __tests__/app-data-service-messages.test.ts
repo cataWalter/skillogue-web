@@ -1,3 +1,5 @@
+import { AppDataService } from '../src/lib/server/app-data-service';
+
 let mockDbResponses: unknown[] = [];
 const scheduleResponse = (...values: unknown[]) => { mockDbResponses.push(...values); };
 
@@ -8,8 +10,8 @@ const makeChain = () => {
         const value = mockDbResponses.shift() || [];
         return (resolve: (v: unknown) => void) => Promise.resolve(value).then(resolve);
       }
-      if (prop === 'catch' || prop === 'finally') return (_fn: unknown) => chain;
-      return (..._args: unknown[]) => chain;
+      if (prop === 'catch' || prop === 'finally') return () => chain;
+      return () => chain;
     },
   });
   return chain;
@@ -46,8 +48,6 @@ jest.mock('../src/lib/db', () => ({
 jest.mock('../src/lib/static-master-data', () => ({ default: { languages: [], passions: [], locations: [] } }));
 jest.mock('../src/lib/admin-dashboard', () => ({ DEFAULT_ADMIN_SYSTEM_CONTROLS: { maintenanceBannerText: '', moderationHold: false, followUpUserIds: [], updatedAt: null } }));
 jest.mock('../src/lib/profile-age', () => ({ calculateProfileAge: jest.fn(() => 30), normalizeBirthDate: jest.fn((v) => v) }));
-
-const { AppDataService } = require('../src/lib/server/app-data-service');
 
 describe('AppDataService messaging compatibility', () => {
   beforeEach(() => { mockDbResponses = []; jest.clearAllMocks(); });

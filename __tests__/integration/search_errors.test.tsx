@@ -1,7 +1,19 @@
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import SearchPage from '../../src/app/search/page';
+import toast from 'react-hot-toast';
 import { appClient } from '../../src/lib/appClient';
 import '@testing-library/jest-dom';
+
+// eslint-disable-next-line no-var -- var is required: jest.mock factories read this before let/const initialize
+var mockRpc: jest.Mock;
+
+function getMockRpc() {
+  if (!mockRpc) {
+    mockRpc = jest.fn();
+  }
+
+  return mockRpc;
+}
 
 // Mock App Client client
 jest.mock('../../src/lib/appClient', () => ({
@@ -11,8 +23,12 @@ jest.mock('../../src/lib/appClient', () => ({
       getSession: jest.fn(),
     },
     from: jest.fn(),
-    rpc: jest.fn(),
+    rpc: getMockRpc(),
   },
+}));
+
+jest.mock('../../src/lib/client/discovery-client', () => ({
+  searchProfiles: jest.fn((payload: unknown) => getMockRpc()('search_profiles', payload)),
 }));
 
 jest.mock('../../src/hooks/useProfileGate', () => ({
@@ -73,7 +89,7 @@ describe('Search Page Error Handling and Edge Cases', () => {
       profilepassions: [],
     }];
 
-    (appClient.rpc as jest.Mock).mockResolvedValue({ data: privateUser, error: null });
+    mockRpc.mockResolvedValue({ data: privateUser, error: null });
 
     await act(async () => {
       render(<SearchPage />);
@@ -87,7 +103,7 @@ describe('Search Page Error Handling and Edge Cases', () => {
 
   it('handles search error gracefully', async () => {
     const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
-    (appClient.rpc as jest.Mock).mockRejectedValue(new Error('Search failed'));
+    mockRpc.mockRejectedValue(new Error('Search failed'));
 
     await act(async () => {
       render(<SearchPage />);
@@ -101,10 +117,10 @@ describe('Search Page Error Handling and Edge Cases', () => {
 
   it('handles save search error', async () => {
     const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
-    const toastErrorSpy = jest.spyOn(require('react-hot-toast').default, 'error').mockImplementation(() => { });
+    const toastErrorSpy = jest.spyOn(toast, 'error').mockImplementation(() => '');
 
     // Mock successful search first to enable save button
-    (appClient.rpc as jest.Mock).mockResolvedValue({ data: [], error: null });
+    mockRpc.mockResolvedValue({ data: [], error: null });
 
     // Mock save search failure
     (appClient.from as jest.Mock).mockImplementation((table) => {
@@ -145,7 +161,7 @@ describe('Search Page Error Handling and Edge Cases', () => {
 
     await waitFor(() => {
       expect(consoleSpy).toHaveBeenCalledWith('Error saving search:', expect.objectContaining({ message: 'Save failed' }));
-      expect(toastErrorSpy).toHaveBeenCalledWith('Failed to save search');
+      expect(toastErrorSpy).toHaveBeenCalledWith("We couldn't save this search. Please try again.");
     });
 
     consoleSpy.mockRestore();
@@ -153,7 +169,7 @@ describe('Search Page Error Handling and Edge Cases', () => {
   });
 
   it('clears all filters', async () => {
-    (appClient.rpc as jest.Mock).mockResolvedValue({ data: [], error: null });
+    mockRpc.mockResolvedValue({ data: [], error: null });
 
     await act(async () => {
       render(<SearchPage />);
@@ -165,7 +181,7 @@ describe('Search Page Error Handling and Edge Cases', () => {
 
     // Wait for "No profiles found" which contains the clear button
     await waitFor(() => {
-      expect(screen.getByText('No profiles found matching your criteria.')).toBeInTheDocument();
+      expect(screen.getByText('No profiles found this time')).toBeInTheDocument();
     });
 
     const clearButton = screen.getAllByText('Clear all filters')[0];

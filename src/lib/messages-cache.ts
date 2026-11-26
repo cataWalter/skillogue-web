@@ -9,12 +9,14 @@ export interface Profile {
 export interface Message {
     id: number;
     created_at: string;
+    read_at?: string | null;
     sender_id: string;
     receiver_id: string;
     content: string;
     sender: Profile;
     receiver: Profile;
     renderKey?: string;
+    isOptimistic?: boolean;
 }
 
 export interface Conversation {

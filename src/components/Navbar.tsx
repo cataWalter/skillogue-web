@@ -17,13 +17,28 @@ const Navbar = () => {
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (mobileMenuOpen && mobileMenuRef.current) {
-      const firstFocusable = mobileMenuRef.current.querySelector<HTMLElement>('a, button');
-      firstFocusable?.focus();
-    }
+    if (!mobileMenuOpen) return;
+
+    const firstFocusable = mobileMenuRef.current?.querySelector<HTMLElement>('a, button');
+    firstFocusable?.focus();
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMobileMenuOpen(false);
+        mobileMenuButtonRef.current?.focus();
+      }
+    };
+
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
   }, [mobileMenuOpen]);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname]);
 
   const isActive = (path: string) => pathname === path || pathname.startsWith(`${path}/`);
 
@@ -34,12 +49,13 @@ const Navbar = () => {
     router.refresh();
   };
 
-  const { unreadCount } = useNotifications();
+  const { unreadCount, notifications } = useNotifications();
+  const unreadMessagesCount = (notifications ?? []).filter((n) => !n.read && n.type === 'new_message').length;
 
   const navItems = user ? [
     { href: '/search', icon: Search, label: componentCopy.navbar.search },
     { href: '/favorites', icon: Heart, label: componentCopy.navbar.favorites },
-    { href: '/messages', icon: MessageCircle, label: componentCopy.navbar.messages },
+    { href: '/messages', icon: MessageCircle, label: componentCopy.navbar.messages, badge: unreadMessagesCount },
     { href: '/notifications', icon: Bell, label: componentCopy.navbar.notifications, badge: unreadCount, iconOnly: true },
     { href: '/profile', icon: User, label: componentCopy.navbar.profile, iconOnly: true },
     { href: '/settings', icon: Settings, label: componentCopy.navbar.settings, iconOnly: true },
@@ -77,19 +93,21 @@ const Navbar = () => {
           <div className="flex items-center gap-3">
             {/* Desktop Navigation */}
             {!loading && user && (
-              <div className="hidden md:flex items-center space-x-4">
+              <div className="hidden lg:flex items-center space-x-4">
                 {navItems.map((item) => (
                   <Link
                     key={item.href}
                     href={item.href}
                     title={item.iconOnly ? item.label : undefined}
+                    aria-label={item.iconOnly ? item.label : undefined}
+                    aria-current={isActive(item.href) ? 'page' : undefined}
                     className={`flex items-center gap-2 rounded-lg transition ${'iconOnly' in item && item.iconOnly ? 'px-2 py-2' : 'px-3 py-2'} ${isActive(item.href)
                       ? 'bg-surface-secondary text-foreground'
                       : 'text-faint hover:text-foreground hover:bg-surface-secondary'
                       }`}
                   >
                     <span className="relative">
-                      <item.icon size={18} />
+                      <item.icon size={18} aria-hidden="true" />
                       {'badge' in item && item.badge !== undefined && item.badge > 0 && (
                         <span className="absolute -top-1.5 -right-1.5 flex h-4 w-4">
                           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-danger opacity-75"></span>
@@ -111,12 +129,18 @@ const Navbar = () => {
             )}
 
             {!loading && !user && (
-              <div className="hidden md:flex items-center">
+              <div className="hidden lg:flex items-center gap-3">
                 <Link
                   href="/login"
-                  className="inline-flex items-center rounded-full bg-gradient-to-r from-brand-start to-brand-end px-5 py-2 text-sm font-semibold text-white transition-all duration-300 hover:shadow-glass-glow hover:from-brand-start-hover hover:to-brand-end-hover hover:-translate-y-0.5"
+                  className="inline-flex min-h-10 items-center rounded-lg px-4 text-sm font-semibold text-foreground hover:bg-surface-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                 >
                   {componentCopy.navbar.logIn}
+                </Link>
+                <Link
+                  href="/signup"
+                  className="inline-flex min-h-10 items-center rounded-lg bg-brand px-5 text-sm font-semibold text-white hover:bg-brand/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                >
+                  {componentCopy.navbar.signUp}
                 </Link>
               </div>
             )}
@@ -125,11 +149,13 @@ const Navbar = () => {
 
             {/* Mobile menu button */}
             <button
+              ref={mobileMenuButtonRef}
+              type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               aria-label={mobileMenuOpen ? componentCopy.navbar.closeNavigationMenu : componentCopy.navbar.openNavigationMenu}
               aria-expanded={mobileMenuOpen}
               aria-controls="mobile-navigation"
-              className="md:hidden p-2 text-faint hover:text-foreground"
+              className="lg:hidden p-2 text-faint hover:text-foreground"
             >
               {mobileMenuOpen ? <X size={24} /> : <Menu size={24} />}
             </button>
@@ -139,7 +165,7 @@ const Navbar = () => {
 
       {/* Mobile menu */}
       {mobileMenuOpen && (
-        <div id="mobile-navigation" ref={mobileMenuRef} className="md:hidden bg-surface border-b border-line/30">
+        <div id="mobile-navigation" ref={mobileMenuRef} className="max-h-[calc(100dvh-4rem)] overflow-y-auto bg-surface border-b border-line/30 lg:hidden">
           <div className="px-4 py-2 space-y-1">
             {loading ? null : user ? (
               <>
@@ -147,6 +173,7 @@ const Navbar = () => {
                   <Link
                     key={item.href}
                     href={item.href}
+                    aria-current={isActive(item.href) ? 'page' : undefined}
                     onClick={() => setMobileMenuOpen(false)}
                     className={`flex items-center gap-3 px-3 py-3 rounded-lg transition ${isActive(item.href)
                       ? 'bg-surface-secondary text-foreground'
@@ -154,7 +181,7 @@ const Navbar = () => {
                       }`}
                   >
                     <span className="relative">
-                      <item.icon size={18} />
+                      <item.icon size={18} aria-hidden="true" />
                       {'badge' in item && item.badge !== undefined && item.badge > 0 && (
                         <span className="absolute -top-1.5 -right-1.5 flex h-4 w-4">
                           <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-danger opacity-75"></span>

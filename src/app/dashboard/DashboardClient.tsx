@@ -2,12 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { MessageSquare, ArrowRight, Users, Sparkles } from 'lucide-react';
+import { MessageSquare, ArrowRight, Users, Sparkles, MapPin } from 'lucide-react';
 import { appClient } from '../../lib/appClient';
 import Avatar from '../../components/Avatar';
 import ProfileCompletion from '../../components/ProfileCompletion';
 import PassionSpotlight from '../../components/PassionSpotlight';
 import { ProfileData, Conversation, SuggestedProfile, UserPassion } from '../../types';
+import { getSuggestedProfiles } from '@/lib/client/discovery-client';
+import { getRecentConversations } from '@/lib/client/messages-client';
 import { getDisplayMessagePreview, getDisplayName } from '@/lib/profile-display';
 import { commonLabels, dashboardCopy } from '@/lib/app-copy';
 import { formatShortDate } from '@/lib/format-date';
@@ -16,25 +18,41 @@ import toast from 'react-hot-toast';
 interface DashboardClientProps {
     userId: string;
     initialProfile: ProfileData;
+    initialConversations?: Conversation[];
+    initialSuggestions?: SuggestedProfile[];
+    initialPassions?: UserPassion[];
 }
 
-export default function DashboardClient({ userId, initialProfile }: DashboardClientProps) {
-    const [conversations, setConversations] = useState<Conversation[]>([]);
-    const [suggestions, setSuggestions] = useState<SuggestedProfile[]>([]);
-    const [userPassions, setUserPassions] = useState<UserPassion[]>([]);
-    const [panelsLoading, setPanelsLoading] = useState<boolean>(true);
+export default function DashboardClient({
+    userId,
+    initialProfile,
+    initialConversations,
+    initialSuggestions,
+    initialPassions,
+}: DashboardClientProps) {
+    const hasInitialPanels =
+        initialConversations !== undefined &&
+        initialSuggestions !== undefined &&
+        initialPassions !== undefined;
+
+    const [conversations, setConversations] = useState<Conversation[]>(initialConversations ?? []);
+    const [suggestions, setSuggestions] = useState<SuggestedProfile[]>(initialSuggestions ?? []);
+    const [userPassions, setUserPassions] = useState<UserPassion[]>(initialPassions ?? []);
+    const [panelsLoading, setPanelsLoading] = useState<boolean>(!hasInitialPanels);
 
     useEffect(() => {
+        if (hasInitialPanels) {
+            return;
+        }
+
         let isActive = true;
 
         const fetchPanelsData = async () => {
             try {
                 const [convosRes, suggestionsRes, passionsRes] = await Promise.all([
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    (appClient as any).rpc('get_recent_conversations', { current_user_id: userId }),
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    (appClient as any).rpc('get_suggested_profiles', { current_user_id: userId, p_limit: 5 }),
-                    appClient.from('profile_passions').select('passion_id, passions(name)').eq('profile_id', userId),
+                    getRecentConversations<Conversation[]>(5),
+                    getSuggestedProfiles<SuggestedProfile[]>(5),
+                    appClient.from<UserPassion[]>('profile_passions').select('passion_id, passions(name)').eq('profile_id', userId),
                 ]);
 
                 if (!isActive) {
@@ -66,7 +84,7 @@ export default function DashboardClient({ userId, initialProfile }: DashboardCli
         return () => {
             isActive = false;
         };
-    }, [userId]);
+    }, [userId, hasInitialPanels]);
 
     const welcomeName = getDisplayName(initialProfile.first_name);
     const introCopy = initialProfile.about_me || dashboardCopy.heroIntroFallback;
@@ -110,7 +128,11 @@ export default function DashboardClient({ userId, initialProfile }: DashboardCli
                             <div className="mb-3 inline-flex rounded-full bg-brand/15 p-2">
                                 <MessageSquare size={16} className="text-brand" />
                             </div>
-                            <p className="text-4xl font-bold text-foreground">{conversations.length}</p>
+                            {panelsLoading ? (
+                                <div className="h-10 w-14 rounded-lg bg-line/30 animate-pulse" />
+                            ) : (
+                                <p className="text-4xl font-bold text-foreground">{conversations.length}</p>
+                            )}
                             <p className="mt-1 text-xs font-semibold uppercase tracking-[0.22em] text-faint">{dashboardCopy.conversationsStatLabel}</p>
                             <p className="mt-0.5 text-xs text-muted">{dashboardCopy.conversationsSubLabel}</p>
                         </div>
@@ -118,7 +140,11 @@ export default function DashboardClient({ userId, initialProfile }: DashboardCli
                             <div className="mb-3 inline-flex rounded-full bg-connection/15 p-2">
                                 <Users size={16} className="text-connection" />
                             </div>
-                            <p className="text-4xl font-bold text-foreground">{suggestions.length}</p>
+                            {panelsLoading ? (
+                                <div className="h-10 w-14 rounded-lg bg-line/30 animate-pulse" />
+                            ) : (
+                                <p className="text-4xl font-bold text-foreground">{suggestions.length}</p>
+                            )}
                             <p className="mt-1 text-xs font-semibold uppercase tracking-[0.22em] text-faint">{dashboardCopy.suggestionsStatLabel}</p>
                             <p className="mt-0.5 text-xs text-muted">{dashboardCopy.suggestionsSubLabel}</p>
                         </div>
@@ -142,7 +168,14 @@ export default function DashboardClient({ userId, initialProfile }: DashboardCli
 
                     {/* Recent Conversations */}
                     <div className="glass-panel rounded-[1.75rem] p-6">
-                        <h3 className="text-xl font-bold text-foreground mb-4">{dashboardCopy.recentConversationsTitle}</h3>
+                        <div className="flex items-center justify-between mb-4">
+                            <h3 className="text-xl font-bold text-foreground">{dashboardCopy.recentConversationsTitle}</h3>
+                            {conversations.length > 0 && (
+                                <Link href="/messages" className="text-xs font-semibold text-brand hover:text-brand-soft transition">
+                                    View all
+                                </Link>
+                            )}
+                        </div>
                         {panelsLoading ? (
                             <div className="space-y-4">
                                 {Array.from({ length: 3 }, (_, index) => (
@@ -162,14 +195,21 @@ export default function DashboardClient({ userId, initialProfile }: DashboardCli
                                 {conversations.map((convo) => (
                                     <Link key={convo.conversation_id} href={`/messages?conversation=${convo.conversation_id}`} className="glass-surface block rounded-xl p-4 transition-all duration-300 hover:-translate-y-0.5 hover:bg-surface-secondary/90">
                                         <div className="flex items-center gap-4">
-                                            <Avatar seed={convo.user_id} className="w-12 h-12" />
+                                            <Avatar seed={convo.user_id} className="w-12 h-12 shrink-0" />
                                             <div className="flex-1 min-w-0">
                                                 <p className="text-foreground font-semibold truncate">{getDisplayName(convo.first_name, convo.last_name)}</p>
                                                 <p className="text-muted text-sm truncate">{getDisplayMessagePreview(convo.last_message)}</p>
                                             </div>
-                                            <span className="text-xs text-faint whitespace-nowrap">
-                                                {convo.last_message_time ? (formatShortDate(convo.last_message_time) ?? '') : ''}
-                                            </span>
+                                            <div className="flex flex-col items-end gap-1.5 shrink-0">
+                                                <span className="text-xs text-faint whitespace-nowrap">
+                                                    {convo.last_message_time ? (formatShortDate(convo.last_message_time) ?? '') : ''}
+                                                </span>
+                                                {(convo.unread ?? 0) > 0 && (
+                                                    <span className="rounded-full bg-brand px-2 py-0.5 text-[11px] font-semibold text-white">
+                                                        {convo.unread}
+                                                    </span>
+                                                )}
+                                            </div>
                                         </div>
                                     </Link>
                                 ))}
@@ -195,7 +235,12 @@ export default function DashboardClient({ userId, initialProfile }: DashboardCli
 
                     {/* Suggested Profiles */}
                     <div className="glass-panel rounded-[1.75rem] p-6">
-                        <h3 className="text-xl font-bold text-foreground mb-4">{dashboardCopy.suggestedForYouTitle}</h3>
+                        <div className="flex items-center justify-between mb-4">
+                            <h3 className="text-xl font-bold text-foreground">{dashboardCopy.suggestedForYouTitle}</h3>
+                            <Link href="/search" className="text-xs font-semibold text-brand hover:text-brand-soft transition">
+                                Explore more
+                            </Link>
+                        </div>
                         {panelsLoading ? (
                             <div className="space-y-4">
                                 {Array.from({ length: 3 }, (_, index) => (
@@ -211,17 +256,32 @@ export default function DashboardClient({ userId, initialProfile }: DashboardCli
                                 ))}
                             </div>
                         ) : suggestions.length > 0 ? (
-                            <div className="space-y-4">
+                            <div className="space-y-3">
                                 {suggestions.map((suggestion) => (
-                                    <Link key={suggestion.id} href={`/user/${suggestion.id}`} className="glass-surface block rounded-xl p-4 transition-all duration-300 hover:-translate-y-0.5 hover:bg-surface-secondary/90">
-                                        <div className="flex items-center gap-3">
-                                            <Avatar seed={suggestion.id} className="w-10 h-10" />
-                                            <div>
-                                                <p className="text-foreground font-medium text-sm">{getDisplayName(suggestion.first_name, suggestion.last_name)}</p>
-                                                <p className="text-connection text-xs">{dashboardCopy.sharedPassions(suggestion.shared_passions_count)}</p>
+                                    <div key={suggestion.id} className="glass-surface flex items-center justify-between gap-3 rounded-xl p-4 transition-all duration-300 hover:-translate-y-0.5 hover:bg-surface-secondary/90">
+                                        <Link href={`/user/${suggestion.id}`} className="flex items-center gap-3 min-w-0 flex-1">
+                                            <Avatar seed={suggestion.id} className="w-11 h-11 shrink-0" />
+                                            <div className="min-w-0">
+                                                <p className="text-foreground font-medium text-sm truncate">{getDisplayName(suggestion.first_name, suggestion.last_name)}</p>
+                                                <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                                                    <span className="text-connection text-xs font-medium">{dashboardCopy.sharedPassions(suggestion.shared_passions_count)}</span>
+                                                    {suggestion.location && (
+                                                        <span className="inline-flex items-center gap-1 text-xs text-faint truncate">
+                                                            <MapPin size={11} aria-hidden="true" />
+                                                            {suggestion.location}
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </div>
-                                        </div>
-                                    </Link>
+                                        </Link>
+                                        <Link
+                                            href={`/messages?conversation=${suggestion.id}`}
+                                            aria-label={`Message ${getDisplayName(suggestion.first_name, suggestion.last_name)}`}
+                                            className="shrink-0 rounded-lg border border-line/30 bg-surface/70 px-3 py-1.5 text-xs font-semibold text-foreground transition hover:border-brand/40 hover:text-brand"
+                                        >
+                                            {commonLabels.message}
+                                        </Link>
+                                    </div>
                                 ))}
                             </div>
                         ) : (

@@ -21,7 +21,7 @@ export type ProfileData = {
 export type Conversation = {
   id: string;
   user_id: string;
-  messages: any[];
+  messages: unknown[];
   created_at: string;
 };
 

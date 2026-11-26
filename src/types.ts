@@ -44,6 +44,7 @@ export type SuggestedProfile = {
   first_name: string | null;
   last_name?: string | null;
   avatar_url?: string;
+  location?: string | null;
   shared_passions_count?: number;
 };
 

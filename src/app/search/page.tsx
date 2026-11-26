@@ -5,6 +5,7 @@ type Session = { user: { id: string } } | null;
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { appClient } from '../../lib/appClient';
+import { searchProfiles } from '@/lib/client/discovery-client';
 import MultiSelect from '../../components/MultiSelect';
 import {
     Bookmark,
@@ -20,7 +21,9 @@ import {
     MessageSquare,
     Lock,
     Clock,
-    LogIn
+    LogIn,
+    ChevronDown,
+    Sparkles
 } from 'lucide-react';
 import { DiscoveryHeader } from '@/components/discovery/DiscoveryHeader';
 import { DiscoveryEmptyState } from '@/components/discovery/DiscoveryEmptyState';
@@ -36,15 +39,17 @@ import { GENDER_OPTIONS, normalizeGender } from '@/lib/gender';
 import { commonLabels, searchCopy } from '@/lib/app-copy';
 import toast from 'react-hot-toast';
 import { useProfileGate } from '@/hooks/useProfileGate';
+import { getProfilePassions } from '@/lib/client/profile-client';
+import { saveProfile as doSaveProfile, unsaveProfile as doUnsaveProfile } from '@/lib/client/social-client';
 
 // --- Type Definitions ---
 interface Passion {
-    id: number;
+    id: string | number;
     name: string;
 }
 
 interface SavedSearch {
-    id: number;
+    id: string | number;
     name: string;
     query: string | null;
     location: string | null;
@@ -52,7 +57,7 @@ interface SavedSearch {
     max_age: number | null;
     language: string | null;
     gender: string | null;
-    passion_ids: number[] | null;
+    passion_ids: Array<string | number> | null;
 }
 
 interface SearchResult {
@@ -161,10 +166,15 @@ const DetailItem: React.FC<{ icon: React.ReactNode; label: string; value?: strin
 
 const SearchResultCard: React.FC<{
     user: SearchResult;
+    sharedPassions: Set<string>;
+    isSaved?: boolean;
+    onToggleSave?: (userId: string) => void;
+    onSelectPassion?: (passion: string) => void;
     onViewProfile: (user: SearchResult) => void;
     onStartMessage: (user: SearchResult) => void;
-}> = ({ user, onViewProfile, onStartMessage }) => {
+}> = ({ user, sharedPassions, isSaved, onToggleSave, onSelectPassion, onViewProfile, onStartMessage }) => {
     const displayName = getDisplayName(user.first_name, user.last_name);
+    const sharedCount = (user.profilepassions ?? []).filter((p) => sharedPassions.has(p)).length;
 
     if (user.is_private) {
         return (
@@ -183,13 +193,26 @@ const SearchResultCard: React.FC<{
                                     {displayName}
                                 </Link>
                             </h3>
-                            <Link
-                                href={`/messages?conversation=${user.id}`}
-                                onClick={() => onStartMessage(user)}
-                                className="mt-2 sm:mt-0 flex-shrink-0 flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-brand-start to-brand-end hover:from-brand-start-hover hover:to-brand-end-hover rounded-xl transition-all duration-300 hover:-translate-y-0.5 text-sm text-white shadow-glass-sm hover:shadow-glass-md"
-                            >
-                                <MessageSquare size={16} /> {commonLabels.message}
-                            </Link>
+                            <div className="mt-2 sm:mt-0 flex items-center justify-center gap-2">
+                                {onToggleSave && (
+                                    <button
+                                        type="button"
+                                        onClick={() => onToggleSave(user.id)}
+                                        aria-label={isSaved ? 'Remove from favorites' : 'Save to favorites'}
+                                        title={isSaved ? 'Remove from favorites' : 'Save to favorites'}
+                                        className={`rounded-xl border p-2 transition-all duration-200 ${isSaved ? 'border-connection/40 bg-connection text-white' : 'glass-surface text-faint hover:text-connection'}`}
+                                    >
+                                        <Heart size={16} fill={isSaved ? 'currentColor' : 'none'} />
+                                    </button>
+                                )}
+                                <Link
+                                    href={`/messages?conversation=${user.id}`}
+                                    onClick={() => onStartMessage(user)}
+                                    className="flex-shrink-0 flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-brand-start to-brand-end hover:from-brand-start-hover hover:to-brand-end-hover rounded-xl transition-all duration-300 hover:-translate-y-0.5 text-sm text-white shadow-glass-sm hover:shadow-glass-md"
+                                >
+                                    <MessageSquare size={16} /> {commonLabels.message}
+                                </Link>
+                            </div>
                         </div>
                         <p className="text-faint mt-2 text-sm italic flex items-center justify-center sm:justify-start gap-2">
                             <Lock size={14} /> {searchCopy.privateProfile}
@@ -208,19 +231,40 @@ const SearchResultCard: React.FC<{
                     <div className="absolute bottom-0 right-0 w-4 h-4 bg-approval rounded-full border-2 border-surface" title={searchCopy.onlineTitle} aria-label={searchCopy.onlineTitle} role="status" />
                 </div>
                 <div className="flex-grow text-center sm:text-left">
-                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between">
-                        <h3 className="text-2xl font-bold">
-                            <Link href={`/user/${user.id}`} onClick={() => onViewProfile(user)} className="hover:text-brand transition">
-                                {displayName}
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                            <h3 className="text-2xl font-bold">
+                                <Link href={`/user/${user.id}`} onClick={() => onViewProfile(user)} className="hover:text-brand transition">
+                                    {displayName}
+                                </Link>
+                            </h3>
+                            {sharedCount > 0 && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-connection/15 border border-connection/30 px-2.5 py-0.5 text-xs font-semibold text-connection-soft">
+                                    <Sparkles size={11} aria-hidden="true" />
+                                    {sharedCount} shared
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex items-center justify-center gap-2">
+                            {onToggleSave && (
+                                <button
+                                    type="button"
+                                    onClick={() => onToggleSave(user.id)}
+                                    aria-label={isSaved ? 'Remove from favorites' : 'Save to favorites'}
+                                    title={isSaved ? 'Remove from favorites' : 'Save to favorites'}
+                                    className={`rounded-xl border p-2 transition-all duration-200 ${isSaved ? 'border-connection/40 bg-connection text-white' : 'glass-surface text-faint hover:text-connection'}`}
+                                >
+                                    <Heart size={16} fill={isSaved ? 'currentColor' : 'none'} />
+                                </button>
+                            )}
+                            <Link
+                                href={`/messages?conversation=${user.id}`}
+                                onClick={() => onStartMessage(user)}
+                                className="flex-shrink-0 flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-brand-start to-brand-end hover:from-brand-start-hover hover:to-brand-end-hover rounded-xl transition-all duration-300 hover:-translate-y-0.5 text-sm text-white shadow-glass-sm hover:shadow-glass-md"
+                            >
+                                <MessageSquare size={16} /> {commonLabels.message}
                             </Link>
-                        </h3>
-                        <Link
-                            href={`/messages?conversation=${user.id}`}
-                            onClick={() => onStartMessage(user)}
-                            className="mt-2 sm:mt-0 flex-shrink-0 flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-brand-start to-brand-end hover:from-brand-start-hover hover:to-brand-end-hover rounded-xl transition-all duration-300 hover:-translate-y-0.5 text-sm text-white shadow-glass-sm hover:shadow-glass-md"
-                        >
-                            <MessageSquare size={16} /> {commonLabels.message}
-                        </Link>
+                        </div>
                     </div>
                     <p className="text-faint mt-2 text-sm line-clamp-2">{getDisplayBio(user.about_me)}</p>
                 </div>
@@ -255,11 +299,23 @@ const SearchResultCard: React.FC<{
                         <h4 className="font-medium text-faint text-sm">{commonLabels.passions}</h4>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                        {user.profilepassions.map((passion) => (
-                            <span key={passion} className="px-3 py-1 bg-brand/15 text-brand-soft rounded-full text-xs border border-brand/25">
-                                {passion}
-                            </span>
-                        ))}
+                        {user.profilepassions.map((passion) => {
+                            const isShared = sharedPassions.has(passion);
+                            return (
+                                <button
+                                    key={passion}
+                                    type="button"
+                                    onClick={() => onSelectPassion?.(passion)}
+                                    className={`px-3 py-1 rounded-full text-xs border transition-colors ${isShared
+                                        ? 'bg-connection/15 text-connection-soft border-connection/40 font-semibold hover:bg-connection/25'
+                                        : 'bg-brand/15 text-brand-soft border-brand/25 hover:bg-brand/25'
+                                        }`}
+                                    title={`Filter by ${passion}`}
+                                >
+                                    {passion}
+                                </button>
+                            );
+                        })}
                     </div>
                 </div>
             )}
@@ -291,9 +347,15 @@ const Search: React.FC = () => {
     const [sortBy, setSortBy] = useState<'smart' | 'recent' | 'passions' | 'last_login' | 'registration'>('smart');
     const [totalResults, setTotalResults] = useState(0);
     const [error, setError] = useState<string | null>(null);
+    const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+    const [sharedPassions, setSharedPassions] = useState<Set<string>>(new Set());
+    const [savedProfileIds, setSavedProfileIds] = useState<Set<string>>(new Set());
 
     const [session, setSession] = useState<Session | null>(null);
     const resultsRef = useRef<SearchResult[]>([]);
+    const searchSeqRef = useRef(0);
+    const initialSearchDoneRef = useRef(false);
+    const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const sortedResults = useMemo(() => {
         const arr = [...results];
@@ -330,18 +392,24 @@ const Search: React.FC = () => {
             const { data: { session } } = await appClient.auth.getSession();
             setSession(session as Session);
 
-            const { data: passions } = await appClient.from('passions').select('id, name');
+            const { data: passions } = await appClient.from<Passion[]>('passions').select('id, name');
             setAvailablePassions(passions || []);
 
             if (session) {
-                const { data: saved } = await appClient.from('saved_searches').select('*').eq('user_id', session.user.id);
+                const { data: saved } = await appClient.from<SavedSearch[]>('saved_searches').select('*').eq('user_id', session.user.id);
                 setSavedSearches(saved || []);
+
+                // Load current user's passions asynchronously without blocking search
+                getProfilePassions(session.user.id)
+                    .then((names) => setSharedPassions(new Set(names)))
+                    .catch(() => undefined);
             }
         };
         loadInitialData();
     }, []);
 
     const performSearch = useCallback(async (pageNumber = 1) => {
+        const requestSeq = ++searchSeqRef.current;
         setLoading(true);
         try {
             const { data: { session } } = await appClient.auth.getSession();
@@ -350,20 +418,24 @@ const Search: React.FC = () => {
             // Convert selected passion names to IDs
             const passionIds = selectedPassions.map(name =>
                 availablePassions.find(p => p.name === name)?.id
-            ).filter(Boolean) as number[];
+            ).filter((id): id is string | number => id !== undefined && id !== null);
 
-            const { data, error } = await appClient.rpc('search_profiles', {
+            const { data, error } = await searchProfiles<SearchResult[]>({
                 p_query: query || null,
                 p_location: location || null,
                 p_min_age: minAge ? parseInt(minAge) : null,
                 p_max_age: maxAge ? parseInt(maxAge) : null,
                 p_language: language || null,
                 p_gender: gender || null,
-                p_passion_ids: passionIds.length > 0 ? passionIds : null,
+                p_passion_ids: passionIds.length > 0 ? (passionIds as number[]) : null,
                 p_limit: PAGE_SIZE,
                 p_offset: (pageNumber - 1) * PAGE_SIZE,
                 p_current_user_id: currentUserId || null
             });
+
+            if (requestSeq !== searchSeqRef.current) {
+                return;
+            }
 
             if (error) {
                 console.error('Search error:', error);
@@ -385,22 +457,49 @@ const Search: React.FC = () => {
             }
             setHasMore(newResults.length === PAGE_SIZE);
         } catch (err) {
+            if (requestSeq !== searchSeqRef.current) {
+                return;
+            }
             console.error('Search error:', err);
             setError(searchCopy.unexpectedError);
         } finally {
-            setLoading(false);
+            if (requestSeq === searchSeqRef.current) {
+                setLoading(false);
+            }
         }
     }, [query, location, minAge, maxAge, language, gender, selectedPassions, availablePassions]);
 
-    // Initial search
+    // Initial search immediately; debounce subsequent text-filter changes (250ms)
     useEffect(() => {
-        if (availablePassions.length > 0) {
-            performSearch(1);
+        if (availablePassions.length === 0) return;
+
+        if (!initialSearchDoneRef.current) {
+            initialSearchDoneRef.current = true;
+            void performSearch(1);
+            return;
         }
+
+        if (debounceTimerRef.current) {
+            clearTimeout(debounceTimerRef.current);
+        }
+
+        debounceTimerRef.current = setTimeout(() => {
+            setPage(1);
+            void performSearch(1);
+        }, 250);
+
+        return () => {
+            if (debounceTimerRef.current) {
+                clearTimeout(debounceTimerRef.current);
+            }
+        };
     }, [performSearch, availablePassions.length]);
 
     const handleSearch = (e: React.FormEvent) => {
         e.preventDefault();
+        if (debounceTimerRef.current) {
+            clearTimeout(debounceTimerRef.current);
+        }
         setPage(1);
         performSearch(1);
     };
@@ -411,6 +510,39 @@ const Search: React.FC = () => {
         performSearch(nextPage);
     };
 
+    const handleToggleSave = async (targetUserId: string) => {
+        const currentlySaved = savedProfileIds.has(targetUserId);
+        setSavedProfileIds((prev) => {
+            const next = new Set(prev);
+            if (currentlySaved) next.delete(targetUserId);
+            else next.add(targetUserId);
+            return next;
+        });
+
+        const { error } = currentlySaved
+            ? await doUnsaveProfile(targetUserId)
+            : await doSaveProfile(targetUserId);
+
+        if (error) {
+            setSavedProfileIds((prev) => {
+                const next = new Set(prev);
+                if (currentlySaved) next.add(targetUserId);
+                else next.delete(targetUserId);
+                return next;
+            });
+            toast.error('Could not update favorite.');
+        } else {
+            toast.success(currentlySaved ? 'Removed from favorites' : 'Saved to favorites');
+        }
+    };
+
+    const handleSelectPassionChip = (passion: string) => {
+        setSelectedPassions((prev) =>
+            prev.includes(passion) ? prev.filter((p) => p !== passion) : [...prev, passion]
+        );
+        setPage(1);
+    };
+
     const saveSearch = async () => {
         if (!saveSearchName.trim()) return;
 
@@ -418,7 +550,7 @@ const Search: React.FC = () => {
             availablePassions.find(p => p.name === name)?.id
         ).filter(Boolean) as number[];
 
-        const { data, error } = await appClient.from('saved_searches').insert({
+        const { data, error } = await appClient.from<SavedSearch>('saved_searches').insert({
             user_id: session!.user.id,
             name: saveSearchName,
             query: query || null,
@@ -440,7 +572,7 @@ const Search: React.FC = () => {
         }
     };
 
-    const handleSearchResultClick = useCallback((_user: SearchResult, _action: 'profile' | 'message') => { }, []);
+    const handleSearchResultClick = useCallback<(user: SearchResult, action: 'profile' | 'message') => void>(() => { }, []);
 
     const loadSavedSearch = (search: SavedSearch) => {
         setQuery(search.query || '');
@@ -452,7 +584,7 @@ const Search: React.FC = () => {
 
         if (search.passion_ids) {
             const names = search.passion_ids.map(id =>
-                availablePassions.find(p => p.id === id)?.name
+                availablePassions.find(p => String(p.id) === String(id))?.name
             ).filter(Boolean) as string[];
             setSelectedPassions(names);
         } else {
@@ -462,7 +594,7 @@ const Search: React.FC = () => {
         // Trigger search effect will handle the rest
     };
 
-    const deleteSavedSearch = async (id: number) => {
+    const deleteSavedSearch = async (id: string | number) => {
         const { error } = await appClient.from('saved_searches').delete().eq('id', id);
         if (!error) {
             setSavedSearches(savedSearches.filter(s => s.id !== id));
@@ -483,7 +615,16 @@ const Search: React.FC = () => {
         return tags.slice(0, 3);
     };
 
-    const hasActiveFilters = query || location || minAge || maxAge || language || gender || selectedPassions.length > 0;
+    const activeFilterCount = [
+        query,
+        location,
+        minAge || maxAge,
+        language,
+        gender,
+        ...selectedPassions,
+    ].filter(Boolean).length;
+
+    const hasActiveFilters = activeFilterCount > 0;
 
     const clearFilter = (filterType: string) => {
         switch (filterType) {
@@ -514,10 +655,26 @@ const Search: React.FC = () => {
                 {/* Filters Sidebar */}
                 <div className="lg:col-span-1 space-y-6">
                     <div className="glass-panel rounded-[1.75rem] p-6">
-                        <h2 className="mb-5 flex items-center gap-2 text-lg font-semibold text-foreground">
-                            <SlidersHorizontal className="h-5 w-5 text-brand" /> {searchCopy.filtersTitle}
-                        </h2>
-                        <form onSubmit={handleSearch} className="space-y-4">
+                        <div className="flex items-center justify-between lg:mb-5">
+                            <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
+                                <SlidersHorizontal className="h-5 w-5 text-brand" /> {searchCopy.filtersTitle}
+                                {activeFilterCount > 0 && (
+                                    <span className="lg:hidden rounded-full bg-brand/15 px-2 py-0.5 text-xs font-semibold text-brand">
+                                        {activeFilterCount}
+                                    </span>
+                                )}
+                            </h2>
+                            <button
+                                type="button"
+                                onClick={() => setMobileFiltersOpen((prev) => !prev)}
+                                aria-expanded={mobileFiltersOpen}
+                                className="lg:hidden inline-flex items-center gap-1.5 rounded-lg border border-line/30 bg-surface-secondary/70 px-3 py-1.5 text-xs font-semibold text-foreground"
+                            >
+                                <span>{mobileFiltersOpen ? 'Hide' : 'Show'}</span>
+                                <ChevronDown size={14} className={`transition-transform ${mobileFiltersOpen ? 'rotate-180' : ''}`} />
+                            </button>
+                        </div>
+                        <form onSubmit={handleSearch} className={`${mobileFiltersOpen ? 'mt-5 block' : 'hidden'} lg:block space-y-4`}>
                             <div>
                                 <label htmlFor="search-query" className="block text-sm font-medium text-faint mb-1">{searchCopy.keywordsLabel}</label>
                                 <input
@@ -710,7 +867,7 @@ const Search: React.FC = () => {
                                         </button>
                                         <button
                                             onClick={() => deleteSavedSearch(search.id)}
-                                            className="ml-auto flex-shrink-0 rounded-lg p-1.5 text-faint opacity-0 transition-all duration-200 group-hover:opacity-100 hover:bg-danger/10 hover:text-danger"
+                                            className="ml-auto flex-shrink-0 rounded-lg p-1.5 text-faint opacity-75 sm:opacity-0 transition-all duration-200 group-hover:opacity-100 focus-visible:opacity-100 hover:bg-danger/10 hover:text-danger"
                                             title={searchCopy.deleteSearchTitle}
                                         >
                                             <Trash2 size={13} />
@@ -827,6 +984,10 @@ const Search: React.FC = () => {
                                 <SearchResultCard
                                     key={user.id}
                                     user={user}
+                                    sharedPassions={sharedPassions}
+                                    isSaved={savedProfileIds.has(user.id)}
+                                    onToggleSave={session ? handleToggleSave : undefined}
+                                    onSelectPassion={handleSelectPassionChip}
                                     onViewProfile={(resultUser) => handleSearchResultClick(resultUser, 'profile')}
                                     onStartMessage={(resultUser) => handleSearchResultClick(resultUser, 'message')}
                                 />

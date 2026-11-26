@@ -1,39 +1,105 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useSignUp } from '@clerk/nextjs/legacy';
-import { AlertCircle, CheckCircle, Loader2 } from 'lucide-react';
+import { AlertCircle, CheckCircle, Loader2, RefreshCw } from 'lucide-react';
 import { authCopy } from '../../lib/app-copy';
 import Input from '../../components/Input';
 import { Button } from '../../components/Button';
 
+const PENDING_VERIFY_EMAIL_KEY = 'skillogue:pending-verify-email';
+
+const extractErrorMessage = (error: unknown, fallback: string) => {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'errors' in error &&
+    Array.isArray((error as { errors: Array<{ longMessage?: string; message?: string }> }).errors)
+  ) {
+    const first = (error as { errors: Array<{ longMessage?: string; message?: string }> }).errors[0];
+    if (first?.longMessage || first?.message) {
+      return first.longMessage || first.message || fallback;
+    }
+  }
+  return error instanceof Error && error.message ? error.message : fallback;
+};
+
 const VerifyEmailPage = () => {
   const router = useRouter();
-  const { signUp, isLoaded } = useSignUp();
+  const { signUp, setActive, isLoaded } = useSignUp();
   const [code, setCode] = useState('');
   const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [message, setMessage] = useState('');
+  const [pendingEmail, setPendingEmail] = useState('');
+  const [resending, setResending] = useState(false);
+  const [resendNotice, setResendNotice] = useState('');
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+
+  useEffect(() => {
+    const fromClerk = signUp?.emailAddress ?? '';
+    if (fromClerk) {
+      setPendingEmail(fromClerk);
+      return;
+    }
+    try {
+      const stored = window.sessionStorage.getItem(PENDING_VERIFY_EMAIL_KEY);
+      if (stored) setPendingEmail(stored);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [signUp?.emailAddress]);
+
+  useEffect(() => {
+    if (cooldownSeconds <= 0) return;
+    const timer = window.setTimeout(() => setCooldownSeconds((prev) => prev - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [cooldownSeconds]);
 
   const handleVerify = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!isLoaded || !signUp) return;
 
     setStatus('loading');
+    setResendNotice('');
     try {
-      const result = await signUp.attemptEmailAddressVerification({ code });
+      const result = await signUp.attemptEmailAddressVerification({ code: code.trim() });
       if (result.status === 'complete') {
+        if (result.createdSessionId) {
+          await setActive?.({ session: result.createdSessionId });
+        }
+        try {
+          window.sessionStorage.removeItem(PENDING_VERIFY_EMAIL_KEY);
+        } catch {
+          // Ignore storage errors
+        }
         setStatus('success');
         setMessage(authCopy.verifyEmail.successMessage);
-        setTimeout(() => router.push('/dashboard'), 1500);
+        setTimeout(() => router.push('/dashboard'), 1200);
       } else {
         setStatus('error');
         setMessage(authCopy.verifyEmail.failure);
       }
     } catch (error) {
       setStatus('error');
-      setMessage(error instanceof Error ? error.message : authCopy.verifyEmail.failure);
+      setMessage(extractErrorMessage(error, authCopy.verifyEmail.failure));
+    }
+  };
+
+  const handleResendCode = async () => {
+    if (!isLoaded || !signUp || resending || cooldownSeconds > 0) return;
+    setResending(true);
+    setResendNotice('');
+    try {
+      await signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
+      setResendNotice('A new verification code has been sent to your email.');
+      setCooldownSeconds(30);
+    } catch (error) {
+      setStatus('error');
+      setMessage(extractErrorMessage(error, authCopy.resendVerification.failure));
+    } finally {
+      setResending(false);
     }
   };
 
@@ -57,17 +123,26 @@ const VerifyEmailPage = () => {
         )}
 
         <h1 className="text-2xl font-bold text-foreground mb-3">{authCopy.verifyEmail.title}</h1>
+        {pendingEmail && status !== 'success' && (
+          <p className="mb-2 text-sm font-medium text-brand-soft">{pendingEmail}</p>
+        )}
 
         {status === 'idle' || status === 'error' ? (
           <>
             <p className="text-muted mb-6">
-              {status === 'error' ? message : authCopy.verifyEmail.loadingMessage}
+              {status === 'error' ? message : 'Enter the 6-digit verification code sent to your inbox.'}
             </p>
+            {resendNotice && (
+              <p className="mb-4 rounded-xl border border-approval/30 bg-approval/10 px-3 py-2 text-sm text-approval-soft">
+                {resendNotice}
+              </p>
+            )}
             <form onSubmit={handleVerify} className="space-y-4 text-left">
               <Input
                 id="code"
                 type="text"
                 inputMode="numeric"
+                autoComplete="one-time-code"
                 label="Verification Code"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
@@ -78,6 +153,19 @@ const VerifyEmailPage = () => {
                 Verify Email
               </Button>
             </form>
+            <button
+              type="button"
+              onClick={() => void handleResendCode()}
+              disabled={resending || cooldownSeconds > 0 || !isLoaded || !signUp}
+              className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-brand transition hover:text-brand-soft disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={resending ? 'animate-spin' : ''} aria-hidden="true" />
+              {cooldownSeconds > 0
+                ? `Resend code in ${cooldownSeconds}s`
+                : resending
+                  ? 'Sending code...'
+                  : 'Resend verification code'}
+            </button>
           </>
         ) : (
           <p className="text-muted mb-6">{message || authCopy.verifyEmail.loadingMessage}</p>

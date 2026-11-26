@@ -30,7 +30,7 @@ export default function VerificationPage() {
 
             // Check if user is already verified in profile
             const { data: profile } = await appClient
-                .from('profiles')
+                .from<{ verified: boolean | null }>('profiles')
                 .select('verified')
                 .eq('id', user.id)
                 .single();
@@ -43,7 +43,7 @@ export default function VerificationPage() {
 
             // Check for pending request
             const { data: request } = await appClient
-                .from('verification_requests')
+                .from<{ status: string }>('verification_requests')
                 .select('status')
                 .eq('user_id', user.id)
                 .order('created_at', { ascending: false })

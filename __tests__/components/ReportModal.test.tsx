@@ -34,7 +34,7 @@ describe('ReportModal Component', () => {
   it('renders correctly when open', () => {
     render(<ReportModal {...defaultProps} />);
     expect(screen.getByText('Report User')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Please describe why you want to report this user...')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Describe what happened. Do not include passwords or private contact details.')).toBeInTheDocument();
     expect(screen.getByText('Submit Report')).toBeInTheDocument();
     expect(screen.getByText('Cancel')).toBeInTheDocument();
   });
@@ -64,7 +64,7 @@ describe('ReportModal Component', () => {
 
     render(<ReportModal {...defaultProps} />);
 
-    const textarea = screen.getByPlaceholderText('Please describe why you want to report this user...');
+    const textarea = screen.getByPlaceholderText('Describe what happened. Do not include passwords or private contact details.');
     fireEvent.change(textarea, { target: { value: 'Spam content' } });
 
     const submitButton = screen.getByText('Submit Report');
@@ -80,7 +80,7 @@ describe('ReportModal Component', () => {
         }),
       });
       expect(mockOnClose).toHaveBeenCalled();
-      expect(toast.success).toHaveBeenCalledWith('Report submitted successfully');
+      expect(toast.success).toHaveBeenCalledWith('Report sent for review. Blocking is a separate action.');
     });
   });
 
@@ -90,14 +90,14 @@ describe('ReportModal Component', () => {
 
     render(<ReportModal {...defaultProps} />);
 
-    const textarea = screen.getByPlaceholderText('Please describe why you want to report this user...');
+    const textarea = screen.getByPlaceholderText('Describe what happened. Do not include passwords or private contact details.');
     fireEvent.change(textarea, { target: { value: 'Spam content' } });
 
     const submitButton = screen.getByText('Submit Report');
     fireEvent.click(submitButton);
 
     await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith('Failed to submit report');
+      expect(toast.error).toHaveBeenCalledWith("We couldn't send your report. Please try again.");
       expect(mockOnClose).not.toHaveBeenCalled();
     });
 
@@ -109,7 +109,7 @@ describe('ReportModal Component', () => {
 
     render(<ReportModal {...defaultProps} />);
 
-    const textarea = screen.getByPlaceholderText('Please describe why you want to report this user...');
+    const textarea = screen.getByPlaceholderText('Describe what happened. Do not include passwords or private contact details.');
     fireEvent.change(textarea, { target: { value: 'Spam content' } });
 
     fireEvent.click(screen.getByText('Submit Report'));

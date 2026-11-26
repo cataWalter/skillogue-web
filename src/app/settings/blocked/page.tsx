@@ -1,12 +1,15 @@
 'use client';
 
-import { appClient } from '../../../lib/appClient';
-
 import React, { useEffect, useState } from 'react';
 import { UserX, Loader2, Unlock } from 'lucide-react';
 import Avatar from '../../../components/Avatar';
 import { Button } from '../../../components/Button';
 import ConfirmationModal from '../../../components/ConfirmationModal';
+import {
+    listBlockedUsers,
+    unblockUser,
+    type BlockedUserRecord,
+} from '../../../lib/client/social-client';
 import {
     SettingsBackLink,
     SettingsEmptyState,
@@ -19,25 +22,15 @@ import toast from 'react-hot-toast';
 import { getDisplayName } from '../../../lib/profile-display';
 import { settingsCopy } from '../../../lib/app-copy';
 
-interface BlockedUser {
-    blocked_id: string;
-    profile: {
-        id: string;
-        first_name: string;
-        last_name: string;
-        avatar_url: string | null;
-    } | null;
-}
-
 const BlockedUsersPage: React.FC = () => {
-    const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([]);
+    const [blockedUsers, setBlockedUsers] = useState<BlockedUserRecord[]>([]);
     const [loading, setLoading] = useState(true);
     const [pendingUnblock, setPendingUnblock] = useState<{ userId: string; userName: string } | null>(null);
 
     const fetchBlockedUsers = async () => {
         setLoading(true);
         try {
-            const { data, error } = await appClient.rpc<BlockedUser[]>('list_blocked_users');
+            const { data, error } = await listBlockedUsers();
 
             if (error) throw error;
 
@@ -60,7 +53,7 @@ const BlockedUsersPage: React.FC = () => {
         }
 
         try {
-            const { error } = await appClient.rpc('unblock_user', { target_id: pendingUnblock.userId });
+            const { error } = await unblockUser(pendingUnblock.userId);
 
             if (error) throw error;
 

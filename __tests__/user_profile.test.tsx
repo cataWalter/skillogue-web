@@ -8,6 +8,16 @@ const originalConsoleError = console.error;
 const mockPush = jest.fn();
 const mockRouter = { push: mockPush };
 const mockParams = { id: 'user-123' };
+// eslint-disable-next-line no-var -- var is required: jest.mock factories read this before let/const initialize
+var mockRpc: jest.Mock;
+
+function getMockRpc() {
+  if (!mockRpc) {
+    mockRpc = jest.fn();
+  }
+
+  return mockRpc;
+}
 
 const flushAsyncEffects = async (cycles = 3) => {
   for (let index = 0; index < cycles; index += 1) {
@@ -71,11 +81,44 @@ jest.mock('../src/lib/appClient', () => ({
         })),
       })),
     })),
-    rpc: jest.fn(),
+      rpc: getMockRpc(),
     notifications: {
       publish: jest.fn().mockResolvedValue({}),
     },
   },
+}));
+
+jest.mock('../src/lib/client/profile-client', () => ({
+  getProfilePassions: jest.fn((profileId: string) =>
+      getMockRpc()('get_profile_passions', { profile_id: profileId }).then(({ data }: { data: string[] | null }) => data ?? [])
+  ),
+  getProfileLanguages: jest.fn((profileId: string) =>
+      getMockRpc()('get_profile_languages', { profile_id: profileId }).then(({ data }: { data: string[] | null }) => data ?? [])
+  ),
+}));
+
+jest.mock('../src/lib/client/social-client', () => ({
+  isBlocked: jest.fn((targetId: string) =>
+      getMockRpc()('is_blocked', { target_id: targetId }).then(({ data }: { data: unknown }) => !!data)
+  ),
+  isBlockedBy: jest.fn((targetId: string) =>
+      getMockRpc()('is_blocked_by', { target_id: targetId }).then(({ data }: { data: unknown }) => !!data)
+  ),
+  isSaved: jest.fn((targetId: string) =>
+      getMockRpc()('is_saved', { target_id: targetId }).then(({ data }: { data: unknown }) => !!data)
+  ),
+  blockUser: jest.fn((targetId: string) =>
+      getMockRpc()('block_user', { target_id: targetId }).then(({ error }: { error: unknown }) => ({ error: error ?? null }))
+  ),
+  unblockUser: jest.fn((targetId: string) =>
+      getMockRpc()('unblock_user', { target_id: targetId }).then(({ error }: { error: unknown }) => ({ error: error ?? null }))
+  ),
+  saveProfile: jest.fn((targetId: string) =>
+      getMockRpc()('save_profile', { target_id: targetId }).then(({ error }: { error: unknown }) => ({ error: error ?? null }))
+  ),
+  unsaveProfile: jest.fn((targetId: string) =>
+      getMockRpc()('unsave_profile', { target_id: targetId }).then(({ error }: { error: unknown }) => ({ error: error ?? null }))
+  ),
 }));
 
 // Mock next/navigation
@@ -168,7 +211,7 @@ describe('UserProfile', () => {
     );
 
     // Mock RPCs
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_blocked') return Promise.resolve({ data: false, error: null });
       if (fn === 'is_saved') return Promise.resolve({ data: false, error: null });
       return Promise.resolve({ data: null, error: null });
@@ -197,7 +240,7 @@ describe('UserProfile', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Block User' }));
 
     await waitFor(() => {
-      expect(appClient.rpc).toHaveBeenCalledWith('block_user', { target_id: 'user-123' });
+      expect(mockRpc).toHaveBeenCalledWith('block_user', { target_id: 'user-123' });
     });
   });
 
@@ -208,7 +251,7 @@ describe('UserProfile', () => {
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
-    expect(appClient.rpc).not.toHaveBeenCalledWith('block_user', expect.anything());
+    expect(mockRpc).not.toHaveBeenCalledWith('block_user', expect.anything());
   });
 
   it('handles saving a user', async () => {
@@ -219,12 +262,12 @@ describe('UserProfile', () => {
     fireEvent.click(screen.getByTitle('Add to Favorites'));
 
     await waitFor(() => {
-      expect(appClient.rpc).toHaveBeenCalledWith('save_profile', { target_id: 'user-123' });
+      expect(mockRpc).toHaveBeenCalledWith('save_profile', { target_id: 'user-123' });
     });
   });
 
   it('handles block user error', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_blocked') return Promise.resolve({ data: false, error: null });
       if (fn === 'is_saved_profile') return Promise.resolve({ data: false, error: null });
       if (fn === 'block_user') return Promise.resolve({ error: { message: 'Block failed' } });
@@ -244,7 +287,7 @@ describe('UserProfile', () => {
   });
 
   it('surfaces thrown block user errors', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_blocked') return Promise.resolve({ data: false, error: null });
       if (fn === 'is_saved') return Promise.resolve({ data: false, error: null });
       if (fn === 'block_user') return Promise.resolve({ error: new Error('Block failed') });
@@ -262,7 +305,7 @@ describe('UserProfile', () => {
   });
 
   it('unblocks a user', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_blocked') return Promise.resolve({ data: true, error: null }); // Initially blocked
       if (fn === 'is_saved_profile') return Promise.resolve({ data: false, error: null });
       if (fn === 'unblock_user') return Promise.resolve({ error: null });
@@ -283,7 +326,7 @@ describe('UserProfile', () => {
 
   it('toggles save profile (unsave)', async () => {
     // Test Unsave
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_blocked') return Promise.resolve({ data: false, error: null });
       if (fn === 'is_saved') return Promise.resolve({ data: true, error: null }); // Initially saved
       if (fn === 'unsave_profile') return Promise.resolve({ error: null });
@@ -301,7 +344,7 @@ describe('UserProfile', () => {
   });
 
   it('shows blocked by user state', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_blocked_by') return Promise.resolve({ data: true, error: null });
       return Promise.resolve({ data: null, error: null });
     });
@@ -310,7 +353,7 @@ describe('UserProfile', () => {
 
     await waitFor(() => {
       expect(screen.getByText('Profile Unavailable')).toBeInTheDocument();
-      expect(screen.getByText('You cannot view this profile.')).toBeInTheDocument();
+      expect(screen.getByText("You can't view this profile right now. Explore other profiles from your dashboard.")).toBeInTheDocument();
     });
   });
 
@@ -335,7 +378,7 @@ describe('UserProfile', () => {
   // The component catches errors and continues loading
 
   it('handles save profile error', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_blocked') return Promise.resolve({ data: false, error: null });
       if (fn === 'is_saved') return Promise.resolve({ data: false, error: null });
       if (fn === 'save_profile') return Promise.resolve({ error: { message: 'Save failed' } });
@@ -353,7 +396,7 @@ describe('UserProfile', () => {
   });
 
   it('handles unsave profile error', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_blocked') return Promise.resolve({ data: false, error: null });
       if (fn === 'is_saved') return Promise.resolve({ data: true, error: null });
       if (fn === 'unsave_profile') return Promise.resolve({ error: { message: 'Unsave failed' } });
@@ -371,7 +414,7 @@ describe('UserProfile', () => {
   });
 
   it('handles unblock user error', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_blocked') return Promise.resolve({ data: true, error: null });
       if (fn === 'is_saved_profile') return Promise.resolve({ data: false, error: null });
       if (fn === 'unblock_user') return Promise.resolve({ error: { message: 'Unblock failed' } });
@@ -391,7 +434,7 @@ describe('UserProfile', () => {
   });
 
   it('surfaces thrown unblock user errors', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_blocked') return Promise.resolve({ data: true, error: null });
       if (fn === 'is_saved') return Promise.resolve({ data: false, error: null });
       if (fn === 'unblock_user') return Promise.resolve({ error: new Error('Unblock failed') });
@@ -496,7 +539,7 @@ describe('UserProfile', () => {
   });
 
   it('handles blocked by user check error', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_blocked_by') return Promise.resolve({ data: null, error: { message: 'Blocked by error' } });
       return Promise.resolve({ data: null, error: null });
     });
@@ -507,7 +550,7 @@ describe('UserProfile', () => {
   });
 
   it('handles is_saved rpc error', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_saved') return Promise.resolve({ data: null, error: { message: 'Saved check error' } });
       return Promise.resolve({ data: null, error: null });
     });
@@ -518,7 +561,7 @@ describe('UserProfile', () => {
   });
 
   it('handles checkBlockStatus error', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_blocked') return Promise.resolve({ data: null, error: { message: 'Block check error' } });
       return Promise.resolve({ data: null, error: null });
     });
@@ -529,7 +572,7 @@ describe('UserProfile', () => {
   });
 
   it('handles unblock user confirm cancel', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'is_blocked') return Promise.resolve({ data: true, error: null });
       return Promise.resolve({ data: null, error: null });
     });
@@ -542,7 +585,7 @@ describe('UserProfile', () => {
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
-    expect(appClient.rpc).not.toHaveBeenCalledWith('unblock_user', expect.anything());
+    expect(mockRpc).not.toHaveBeenCalledWith('unblock_user', expect.anything());
   });
 
   it('opens and closes the public report modal', async () => {

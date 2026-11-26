@@ -4,6 +4,17 @@ import { appClient } from '../../src/lib/appClient';
 import { dashboardCopy } from '../../src/lib/app-copy';
 import '@testing-library/jest-dom';
 
+// eslint-disable-next-line no-var -- var is required: jest.mock factories read this before let/const initialize
+var mockRpc: jest.Mock;
+
+function getMockRpc() {
+  if (!mockRpc) {
+    mockRpc = jest.fn();
+  }
+
+  return mockRpc;
+}
+
 // Mock App Client client
 jest.mock('../../src/lib/appClient', () => ({
   appClient: {
@@ -11,8 +22,16 @@ jest.mock('../../src/lib/appClient', () => ({
       getUser: jest.fn(),
     },
     from: jest.fn(),
-    rpc: jest.fn(),
+    rpc: getMockRpc(),
   },
+}));
+
+jest.mock('../../src/lib/client/discovery-client', () => ({
+  getSuggestedProfiles: jest.fn((limit = 5) => getMockRpc()('get_suggested_profiles', { p_limit: limit })),
+}));
+
+jest.mock('../../src/lib/client/messages-client', () => ({
+  getRecentConversations: jest.fn((limit = 5) => getMockRpc()('get_recent_conversations', { p_limit: limit })),
 }));
 
 // Mock next/navigation
@@ -65,7 +84,7 @@ describe('Dashboard Integration Flow', () => {
     jest.clearAllMocks();
 
     // Mock RPCs
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'get_recent_conversations') return Promise.resolve({ data: mockConversations, error: null });
       if (fn === 'get_suggested_profiles') return Promise.resolve({ data: mockSuggestions, error: null });
       return Promise.resolve({ data: [], error: null });
@@ -110,7 +129,7 @@ describe('Dashboard Integration Flow', () => {
 
   it('handles partial data fetch errors gracefully', async () => {
     // Mock errors for secondary data
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'get_recent_conversations') return Promise.resolve({ data: null, error: { message: 'Convo Error' } });
       if (fn === 'get_suggested_profiles') return Promise.resolve({ data: null, error: { message: 'Suggest Error' } });
       return Promise.resolve({ data: [], error: null });
@@ -144,7 +163,7 @@ describe('Dashboard Integration Flow', () => {
 
   it('handles conversation with no timestamp', async () => {
     const convoNoTime = { ...mockConversations[0], last_message_time: null };
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'get_recent_conversations') return Promise.resolve({ data: [convoNoTime], error: null });
       return Promise.resolve({ data: [], error: null });
     });
@@ -157,7 +176,7 @@ describe('Dashboard Integration Flow', () => {
   });
 
   it('renders shared fallback placeholders for incomplete dashboard cards', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'get_recent_conversations') {
         return Promise.resolve({
           data: [
@@ -195,7 +214,7 @@ describe('Dashboard Integration Flow', () => {
   });
 
   it('falls back to empty secondary panels when follow-up payloads are null', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'get_recent_conversations') return Promise.resolve({ data: null, error: null });
       if (fn === 'get_suggested_profiles') return Promise.resolve({ data: null, error: null });
       return Promise.resolve({ data: [], error: null });
@@ -227,7 +246,7 @@ describe('Dashboard Integration Flow', () => {
 
   it('shows error toast when panels fetch throws', async () => {
     const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
-    (appClient.rpc as jest.Mock).mockRejectedValueOnce(new Error('panels failed'));
+    mockRpc.mockRejectedValueOnce(new Error('panels failed'));
 
     render(<DashboardClient userId={mockUserId} initialProfile={mockInitialProfile} />);
 
@@ -244,7 +263,7 @@ describe('Dashboard Integration Flow', () => {
     const suggestionsDeferred = createDeferred<{ data: unknown; error: unknown }>();
     const passionsDeferred = createDeferred<{ data: unknown; error: unknown }>();
 
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'get_recent_conversations') return conversationsDeferred.promise;
       if (fn === 'get_suggested_profiles') return suggestionsDeferred.promise;
       return Promise.resolve({ data: [], error: null });

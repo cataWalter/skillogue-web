@@ -34,7 +34,7 @@ const PrivacySettings: React.FC = () => {
             }
 
             const { data, error } = await appClient
-                .from('profiles')
+                .from<{ is_private: boolean | null; show_age: boolean | null; show_location: boolean | null }>('profiles')
                 .select('is_private, show_age, show_location')
                 .eq('id', user.id)
                 .single();

@@ -5,6 +5,7 @@ import { authCopy } from '../src/lib/app-copy';
 
 const mockAttemptEmailAddressVerification = jest.fn();
 const mockPrepareEmailAddressVerification = jest.fn();
+const mockSetActive = jest.fn();
 const mockRouterPush = jest.fn();
 
 jest.mock('next/navigation', () => ({
@@ -18,6 +19,7 @@ jest.mock('@clerk/nextjs/legacy', () => ({
       attemptEmailAddressVerification: mockAttemptEmailAddressVerification,
       prepareEmailAddressVerification: mockPrepareEmailAddressVerification,
     },
+    setActive: mockSetActive,
     isLoaded: true,
   }),
 }));
@@ -25,8 +27,9 @@ jest.mock('@clerk/nextjs/legacy', () => ({
 describe('Verify Email Page', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockAttemptEmailAddressVerification.mockResolvedValue({ status: 'complete' });
+    mockAttemptEmailAddressVerification.mockResolvedValue({ status: 'complete', createdSessionId: 'sess_123' });
     mockPrepareEmailAddressVerification.mockResolvedValue({});
+    mockSetActive.mockResolvedValue(undefined);
   });
 
   it('renders the verification code input form', () => {
@@ -45,11 +48,23 @@ describe('Verify Email Page', () => {
 
     await waitFor(() => {
       expect(mockAttemptEmailAddressVerification).toHaveBeenCalledWith({ code: '123456' });
+      expect(mockSetActive).toHaveBeenCalledWith({ session: 'sess_123' });
     });
 
     expect(
       await screen.findByText(authCopy.verifyEmail.successMessage)
     ).toBeInTheDocument();
+  });
+
+  it('allows resending a verification code', async () => {
+    render(<VerifyEmailPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: /resend verification code/i }));
+
+    await waitFor(() => {
+      expect(mockPrepareEmailAddressVerification).toHaveBeenCalledWith({ strategy: 'email_code' });
+    });
+    expect(await screen.findByText(/new verification code has been sent/i)).toBeInTheDocument();
   });
 
   it('shows an error message when verification fails', async () => {

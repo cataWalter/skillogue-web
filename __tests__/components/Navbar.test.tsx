@@ -64,6 +64,18 @@ describe('Navbar', () => {
     expect(within(mobileNavigation as HTMLElement).getByRole('link', { name: /sign up/i })).toBeInTheDocument();
   });
 
+  it('closes the mobile menu with Escape and restores focus to its toggle', () => {
+    render(<Navbar />);
+    fireEvent.click(screen.getByRole('button', { name: /open navigation menu/i }));
+
+    const mobileNavigation = document.getElementById('mobile-navigation');
+    expect(within(mobileNavigation as HTMLElement).getByRole('link', { name: /sign in/i })).toHaveFocus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    expect(document.getElementById('mobile-navigation')).toBeNull();
+    expect(screen.getByRole('button', { name: /open navigation menu/i })).toHaveFocus();
+  });
+
   it('renders a theme toggle button', async () => {
     render(<Navbar />);
 
@@ -74,6 +86,13 @@ describe('Navbar', () => {
     expect(mockToggleTheme).toHaveBeenCalledTimes(1);
   });
 
+  it('offers signed-out visitors both sign-in and sign-up destinations', () => {
+    render(<Navbar />);
+
+    expect(screen.getAllByRole('link', { name: /sign in/i })[0]).toHaveAttribute('href', '/login');
+    expect(screen.getByRole('link', { name: /sign up/i })).toHaveAttribute('href', '/signup');
+  });
+
   it('renders authenticated navigation and closes the mobile menu on sign out', () => {
     mockUser = { id: 'user-1', name: 'Ada', email: 'ada@example.com' };
     mockPathname = '/search/filters';
@@ -82,6 +101,8 @@ describe('Navbar', () => {
 
     expect(screen.getByRole('link', { name: /^search$/i })).toHaveAttribute('href', '/search');
     expect(screen.getByRole('link', { name: /^search$/i })).toHaveClass('bg-surface-secondary');
+    expect(screen.getByRole('link', { name: /^search$/i })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: /notifications/i })).toHaveAttribute('href', '/notifications');
     expect(screen.getByRole('link', { name: /skillogue/i })).toHaveAttribute('href', '/dashboard');
 
     fireEvent.click(screen.getByRole('button', { name: /open navigation menu/i }));
@@ -138,5 +159,16 @@ describe('Navbar', () => {
     mobileNavigation = document.getElementById('mobile-navigation');
     fireEvent.click(within(mobileNavigation as HTMLElement).getByRole('link', { name: /sign up/i }));
     expect(screen.getByRole('button', { name: /open navigation menu/i })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('closes the mobile menu when the route changes', () => {
+    mockUser = { id: 'user-1', name: 'Ada', email: 'ada@example.com' };
+    const { rerender } = render(<Navbar />);
+
+    fireEvent.click(screen.getByRole('button', { name: /open navigation menu/i }));
+    mockPathname = '/search';
+    rerender(<Navbar />);
+
+    expect(document.getElementById('mobile-navigation')).toBeNull();
   });
 });

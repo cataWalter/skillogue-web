@@ -97,7 +97,7 @@ describe('AdminDashboard', () => {
 
     const createFetchImplementation =
         (overrides?: (url: string) => ReturnType<typeof buildJsonResponse> | undefined) =>
-            (input: RequestInfo | URL, _init?: RequestInit) => {
+            (input: RequestInfo | URL) => {
                 const url = String(input);
                 const overriddenResponse = overrides?.(url);
                 if (overriddenResponse) return overriddenResponse;

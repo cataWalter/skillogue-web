@@ -10,7 +10,7 @@ describe('Home', () => {
     screen.getByRole('link', { name: /create free profile/i })
 
     expect(heading).toBeInTheDocument()
-    expect(heading).toHaveTextContent('Find people who get your references')
+    expect(heading).toHaveTextContent('Meet new friends through shared passions')
   })
 
   it('renders the hero CTA links', () => {
@@ -21,5 +21,17 @@ describe('Home', () => {
 
     const faqLink = screen.getByRole('link', { name: /faq/i })
     expect(faqLink).toHaveAttribute('href', '/faq')
+
+    expect(screen.getByRole('link', { name: /sign in/i })).toHaveAttribute('href', '/login')
+  })
+
+  it('explains the path from passions to conversations', () => {
+    render(<Home />)
+
+    expect(screen.getByRole('heading', { name: /how it works/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /build your passion profile/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /find people with something in common/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /start a conversation/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /more to talk about from the start/i })).toBeInTheDocument()
   })
 })

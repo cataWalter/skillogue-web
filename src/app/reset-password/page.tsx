@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AlertCircle, Loader2, CheckCircle } from 'lucide-react';
 import { useSignIn } from '@clerk/nextjs/legacy';
@@ -17,8 +17,15 @@ const ResetPassword = () => {
     const [error, setError] = useState<string>('');
     const [loading, setLoading] = useState<boolean>(false);
     const [showSuccess, setShowSuccess] = useState<boolean>(false);
+    const [isHydrated, setIsHydrated] = useState<boolean>(false);
     const router = useRouter();
     const { signIn, setActive, isLoaded } = useSignIn();
+
+    useEffect(() => {
+        setIsHydrated(true);
+    }, []);
+
+    const formDisabled = loading || !isHydrated;
 
     const isPasswordValid = (): boolean => {
         const checks = {
@@ -107,6 +114,7 @@ const ResetPassword = () => {
                     onChange={(e) => setCode(e.target.value)}
                     placeholder="Enter the code from your email"
                     autoComplete="one-time-code"
+                    disabled={formDisabled}
                 />
 
                 <div>
@@ -119,6 +127,7 @@ const ResetPassword = () => {
                         onChange={(e) => setPassword(e.target.value)}
                         placeholder={authCopy.resetPassword.passwordPlaceholder}
                         autoComplete="new-password"
+                        disabled={formDisabled}
                     />
                     <div className="mt-3">
                         <PasswordStrengthMeter password={password} />
@@ -134,6 +143,7 @@ const ResetPassword = () => {
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder={authCopy.resetPassword.passwordPlaceholder}
                     autoComplete="new-password"
+                    disabled={formDisabled}
                 />
 
                 {error && (
@@ -143,7 +153,7 @@ const ResetPassword = () => {
                     </div>
                 )}
 
-                <Button type="submit" disabled={loading} fullWidth>
+                <Button type="submit" disabled={formDisabled} fullWidth>
                     {loading ? (
                         <>
                             <Loader2 className="-ml-1 mr-3 h-5 w-5 animate-spin" />

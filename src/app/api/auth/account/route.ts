@@ -1,16 +1,16 @@
 import { auth, clerkClient } from '@clerk/nextjs/server';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { AppDataService } from '@/lib/server/app-data-service';
 
-export async function POST(request: NextRequest) {
-  return handleDeleteAccount(request);
+export async function POST() {
+  return handleDeleteAccount();
 }
 
-export async function DELETE(request: NextRequest) {
-  return handleDeleteAccount(request);
+export async function DELETE() {
+  return handleDeleteAccount();
 }
 
-async function handleDeleteAccount(_request: NextRequest) {
+async function handleDeleteAccount() {
   const { userId } = await auth();
 
   if (!userId) {

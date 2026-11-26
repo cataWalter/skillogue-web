@@ -26,6 +26,8 @@ type CollectionFilter =
   | { type: 'in'; column: string; value: unknown[] }
   | { type: 'or'; expression: string };
 
+type ClerkWindow = Window & { Clerk?: { signOut: () => Promise<unknown> } };
+
 type CollectionOperation = {
   action: 'select' | 'insert' | 'update' | 'delete' | 'upsert';
   select?: string | null;
@@ -35,10 +37,10 @@ type CollectionOperation = {
   limit?: number | null;
   single?: boolean;
   maybeSingle?: boolean;
-  payload?: any;
+  payload?: unknown;
 };
 
-type QueryResponse<T = any> = {
+type QueryResponse<T = unknown> = {
   data: T;
   error: CompatError | null;
 };
@@ -52,7 +54,7 @@ type ChangeHandlerConfig = {
 type ChangePayloadRow = {
   id?: string | number;
   created_at?: string;
-  [key: string]: any;
+  [key: string]: unknown;
 };
 
 const CHANGE_POLL_INTERVAL_MS = 5000;
@@ -91,14 +93,48 @@ const toCompatResponse = async <T>(response: Response): Promise<QueryResponse<T>
   return (payload as QueryResponse<T>) ?? { data: null as T, error: null };
 };
 
-const callInternalRpc = async <T>(name: string, args?: Record<string, any>) => {
-  const response = await fetch('/api/internal/rpc', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name, args: args ?? {} }),
+const toJsonResponse = async <T>(response: Response): Promise<QueryResponse<T>> => {
+  const payload = (await parseResponse(response)) as
+    | T
+    | { message?: string; error?: string; code?: string }
+    | null;
+
+  if (!response.ok) {
+    return {
+      data: null as T,
+      error: buildError(
+        payload && typeof payload === 'object'
+          ? (payload as { message?: string; error?: string }).message ||
+              (payload as { error?: string }).error ||
+              `Request failed with status ${response.status}`
+          : `Request failed with status ${response.status}`,
+        payload && typeof payload === 'object' && 'code' in payload
+          ? String((payload as { code?: unknown }).code)
+          : undefined
+      ),
+    };
+  }
+
+  return { data: payload as T, error: null };
+};
+
+const callJsonEndpoint = async <T>(input: string, init?: RequestInit) => {
+  const response = await fetch(input, {
+    cache: 'no-store',
+    ...init,
   });
 
-  return toCompatResponse<T>(response);
+  return toJsonResponse<T>(response);
+};
+
+const jsonBody = (method: 'POST' | 'DELETE', body?: Record<string, unknown>): RequestInit => ({
+  method,
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body ?? {}),
+});
+
+const callPresenceEndpoint = async <T>(init?: RequestInit) => {
+  return callJsonEndpoint<T>('/api/presence', init);
 };
 
 const fetchSession = async () => {
@@ -178,16 +214,17 @@ class CompatChannel {
   private readonly name: string;
   private readonly changeHandlers: Array<{
     config: ChangeHandlerConfig;
-    callback: (payload: { new: any }) => void;
+    callback: (payload: { new: ChangePayloadRow }) => void;
   }> = [];
   private readonly presenceHandlers: Array<() => void> = [];
   private readonly unsubscribeCallbacks: Array<() => void> = [];
-  private readonly trackedPresence: Record<string, any[]> = {};
+  private readonly trackedPresence: Record<string, Array<Record<string, unknown>>> = {};
   private readonly trackedChangeIds = new Map<string, string[]>();
   private trackedPresenceUserId?: string;
   private presenceSyncIntervalId: number | null = null;
   private presenceHeartbeatIntervalId: number | null = null;
   private changePollIntervalId: number | null = null;
+  private visibilityListener: (() => void) | null = null;
   private changeBootstrapPromise: Promise<void> | null = null;
   private changePollingPromise: Promise<void> | null = null;
 
@@ -201,7 +238,7 @@ class CompatChannel {
     }
   }
 
-  private replacePresenceState(rows: Array<Record<string, any>>) {
+  private replacePresenceState(rows: Array<Record<string, unknown>>) {
     for (const key of Object.keys(this.trackedPresence)) {
       delete this.trackedPresence[key];
     }
@@ -221,7 +258,7 @@ class CompatChannel {
       return;
     }
 
-    const { data, error } = await callInternalRpc<Array<Record<string, any>>>('get_online_users');
+    const { data, error } = await callPresenceEndpoint<Array<Record<string, unknown>>>();
 
     if (error) {
       return;
@@ -231,12 +268,32 @@ class CompatChannel {
     this.emitPresence();
   }
 
+  private ensureVisibilityListener() {
+    if (typeof document === 'undefined' || this.visibilityListener !== null) {
+      return;
+    }
+
+    this.visibilityListener = () => {
+      if (document.hidden) return;
+      if (this.changeHandlers.length > 0) {
+        void this.pollChangeHandlers();
+      }
+      if (this.name === 'online-users' && this.presenceHandlers.length > 0) {
+        void this.syncPresenceState();
+      }
+    };
+
+    document.addEventListener('visibilitychange', this.visibilityListener);
+  }
+
   private ensurePresenceSyncInterval() {
     if (this.presenceSyncIntervalId !== null || this.name !== 'online-users') {
       return;
     }
 
+    this.ensureVisibilityListener();
     this.presenceSyncIntervalId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       void this.syncPresenceState();
     }, 15000);
   }
@@ -246,15 +303,20 @@ class CompatChannel {
       return;
     }
 
+    this.ensureVisibilityListener();
     this.presenceHeartbeatIntervalId = window.setInterval(() => {
       if (!this.trackedPresenceUserId) {
         return;
       }
+      if (typeof document !== 'undefined' && document.hidden) {
+        return;
+      }
 
-      void callInternalRpc('track_presence', {
-        user_id: this.trackedPresenceUserId,
-        online_at: new Date().toISOString(),
-      });
+      void callPresenceEndpoint(
+        jsonBody('POST', {
+          onlineAt: new Date().toISOString(),
+        })
+      );
     }, 30000);
   }
 
@@ -301,11 +363,13 @@ class CompatChannel {
       return;
     }
 
+    this.ensureVisibilityListener();
     this.changeBootstrapPromise = this.bootstrapChangeHandlers().finally(() => {
       this.changeBootstrapPromise = null;
 
       if (this.changePollIntervalId === null) {
         this.changePollIntervalId = window.setInterval(() => {
+          if (typeof document !== 'undefined' && document.hidden) return;
           void this.pollChangeHandlers();
         }, CHANGE_POLL_INTERVAL_MS);
       }
@@ -354,9 +418,19 @@ class CompatChannel {
   }
 
   on(
+    eventType: 'postgres_changes',
+    config: ChangeHandlerConfig & Record<string, unknown>,
+    callback: (payload: { new: ChangePayloadRow }) => void
+  ): this;
+  on(
+    eventType: 'presence',
+    config: ChangeHandlerConfig & Record<string, unknown>,
+    callback: () => void
+  ): this;
+  on(
     eventType: 'postgres_changes' | 'presence',
-    config: Record<string, any>,
-    callback: (payload?: any) => void
+    config: ChangeHandlerConfig & Record<string, unknown>,
+    callback: ((payload: { new: ChangePayloadRow }) => void) | (() => void)
   ) {
     if (eventType === 'postgres_changes') {
       this.changeHandlers.push({
@@ -365,12 +439,13 @@ class CompatChannel {
           table: config.table,
           filter: config.filter,
         },
-        callback: callback as (payload: { new: any }) => void,
+        callback,
       });
     }
 
     if (eventType === 'presence') {
-      this.presenceHandlers.push(() => callback());
+      const presenceCallback = callback as () => void;
+      this.presenceHandlers.push(() => presenceCallback());
     }
 
     return this;
@@ -378,7 +453,7 @@ class CompatChannel {
 
   subscribe(callback?: (status: string) => void) {
     // Change events are synthesized via short polling against internal collection routes.
-    // Presence polling (for online-users) continues to work via the RPC endpoint.
+    // Presence polling (for online-users) continues to work via the presence API.
 
     queueMicrotask(() => callback?.('SUBSCRIBED'));
 
@@ -402,7 +477,7 @@ class CompatChannel {
     return this;
   }
 
-  async track(payload: Record<string, any>) {
+  async track(payload: Record<string, unknown>) {
     if (payload?.user_id) {
       const userId = String(payload.user_id);
       const onlineAt = typeof payload.online_at === 'string' ? payload.online_at : new Date().toISOString();
@@ -416,7 +491,11 @@ class CompatChannel {
       this.trackedPresence[userId] = [normalizedPayload];
 
       if (this.name === 'online-users') {
-        const { error } = await callInternalRpc('track_presence', normalizedPayload);
+        const { error } = await callPresenceEndpoint(
+          jsonBody('POST', {
+            onlineAt: normalizedPayload.online_at,
+          })
+        );
 
         if (!error) {
           this.ensurePresenceHeartbeat();
@@ -449,8 +528,13 @@ class CompatChannel {
       this.presenceHeartbeatIntervalId = null;
     }
 
+    if (this.visibilityListener !== null && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.visibilityListener);
+      this.visibilityListener = null;
+    }
+
     if (this.name === 'online-users' && this.trackedPresenceUserId) {
-      void callInternalRpc('clear_presence', { user_id: this.trackedPresenceUserId });
+      void callPresenceEndpoint(jsonBody('DELETE'));
       delete this.trackedPresence[this.trackedPresenceUserId];
       this.trackedPresenceUserId = undefined;
     }
@@ -463,7 +547,7 @@ class CompatChannel {
   }
 }
 
-class CompatQueryBuilder<T = any> implements PromiseLike<QueryResponse<T>> {
+class CompatQueryBuilder<T = unknown> implements PromiseLike<QueryResponse<T>> {
   private readonly collection: string;
   private readonly operation: CollectionOperation;
 
@@ -487,19 +571,19 @@ class CompatQueryBuilder<T = any> implements PromiseLike<QueryResponse<T>> {
     return this;
   }
 
-  insert(payload: any) {
+  insert(payload: unknown) {
     this.operation.action = 'insert';
     this.operation.payload = payload;
     return this;
   }
 
-  upsert(payload: any) {
+  upsert(payload: unknown) {
     this.operation.action = 'upsert';
     this.operation.payload = payload;
     return this;
   }
 
-  update(payload: any) {
+  update(payload: unknown) {
     this.operation.action = 'update';
     this.operation.payload = payload;
     return this;
@@ -565,7 +649,7 @@ class CompatQueryBuilder<T = any> implements PromiseLike<QueryResponse<T>> {
 
   then<TResult1 = QueryResponse<T>, TResult2 = never>(
     onfulfilled?: ((value: QueryResponse<T>) => TResult1 | PromiseLike<TResult1>) | null,
-    onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
   ): Promise<TResult1 | TResult2> {
     return this.execute().then(onfulfilled, onrejected);
   }
@@ -627,17 +711,14 @@ export const appClient = {
       };
     },
     async signOut() {
-      if (typeof window !== 'undefined' && (window as any).Clerk) {
-        await (window as any).Clerk.signOut();
+      if (typeof window !== 'undefined' && (window as ClerkWindow).Clerk) {
+        await (window as ClerkWindow).Clerk?.signOut();
       }
       return { error: null };
     },
   },
-  from<T = any>(collection: string) {
+  from<T = unknown>(collection: string) {
     return new CompatQueryBuilder<T>(collection);
-  },
-  async rpc<T = any>(name: string, args?: Record<string, any>) {
-    return callInternalRpc<T>(name, args);
   },
   notifications: {
     async publish(payload: {
@@ -672,8 +753,8 @@ export const appClient = {
 } as const;
 
 export const handleSignOut = async () => {
-  if (typeof window !== 'undefined' && (window as any).Clerk) {
-    await (window as any).Clerk.signOut();
+  if (typeof window !== 'undefined' && (window as ClerkWindow).Clerk) {
+    await (window as ClerkWindow).Clerk?.signOut();
   }
   window.location.href = '/login';
 };

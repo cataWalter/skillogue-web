@@ -13,6 +13,8 @@ import { GENDER_OPTIONS, normalizeGender } from '@/lib/gender';
 import { getBirthDateRange, isBirthDateWithinAgeRange, normalizeBirthDate } from '@/lib/profile-age';
 import { commonLabels, profilePageCopy } from '../../lib/app-copy';
 import { Button } from '../../components/Button';
+import ProfileSkeleton from '../../components/ProfileSkeleton';
+import toast from 'react-hot-toast';
 
 interface ProfileState {
     first_name: string;
@@ -190,6 +192,7 @@ const EditProfile: React.FC = () => {
                 throw new Error(result.error);
             }
 
+            toast.success('Profile updated!');
             router.push('/profile');
         } catch (err: unknown) {
             console.error('Error updating profile:', err);
@@ -199,7 +202,16 @@ const EditProfile: React.FC = () => {
         }
     };
 
-    if (loading) return <div className="min-h-screen bg-background text-foreground flex items-center justify-center">{profilePageCopy.edit.loading}</div>;
+    if (loading) {
+        return (
+            <main className="editorial-shell flex-grow py-8 sm:py-12 lg:py-16">
+                <div className="max-w-4xl mx-auto">
+                    <span className="sr-only">{profilePageCopy.edit.loading}</span>
+                    <ProfileSkeleton />
+                </div>
+            </main>
+        );
+    }
 
     return (
         <div className="editorial-shell flex-grow py-8 sm:py-12 lg:py-16">
@@ -253,12 +265,18 @@ const EditProfile: React.FC = () => {
                     </div>
 
                     <div className="glass-surface rounded-[1.5rem] p-4 sm:p-5">
-                        <label htmlFor="edit-about-me" className={labelClass}>{profilePageCopy.edit.aboutMe}</label>
+                        <div className="flex items-center justify-between mb-2">
+                            <label htmlFor="edit-about-me" className="text-sm font-medium text-faint">{profilePageCopy.edit.aboutMe}</label>
+                            <span className={`text-xs tabular-nums ${profile.about_me.length >= 450 ? 'text-warning' : 'text-faint'}`}>
+                                {profile.about_me.length} / 500
+                            </span>
+                        </div>
                         <textarea
                             id="edit-about-me"
                             name="about_me"
                             value={profile.about_me}
                             onChange={handleProfileChange}
+                            maxLength={500}
                             rows={4}
                             className={`${fieldClass} placeholder-faint`}
                             placeholder={profilePageCopy.edit.aboutPlaceholder}

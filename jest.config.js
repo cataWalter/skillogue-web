@@ -18,7 +18,8 @@ const customJestConfig = {
     '^next/cache$': '<rootDir>/__mocks__/next.js',
   },
   setupFiles: ['<rootDir>/jest.env.js'],
-  testPathIgnorePatterns: ['/node_modules/', '/__tests__/e2e/'],
+  testPathIgnorePatterns: ['/node_modules/', '/__tests__/e2e/', '/.kilo/worktrees/'],
+  modulePathIgnorePatterns: ['<rootDir>/.kilo/worktrees/'],
   transformIgnorePatterns: [
     '/node_modules/(?!(@clerk/backend|@clerk/nextjs|@clerk/shared|@clerk/types|node-fetch-native-with-agent)/)',
   ],

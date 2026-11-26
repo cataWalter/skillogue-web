@@ -75,7 +75,7 @@ export default function AdminReports() {
                             </div>
 
                             <div className="mb-4 rounded-lg border border-line/25 bg-surface-secondary/55 p-4 text-muted">
-                                "{report.reason}"
+                                &quot;{report.reason}&quot;
                             </div>
 
                             <div className="flex items-center justify-between text-sm text-faint">

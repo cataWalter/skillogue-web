@@ -28,6 +28,16 @@ const mockPush = jest.fn();
 const mockRouter = { push: mockPush };
 const mockSearchParams = { get: jest.fn() };
 const MESSAGES_PAGE_CACHE_KEY = 'skillogue:messages-page-cache';
+// eslint-disable-next-line no-var -- var is required: jest.mock factories read this before let/const initialize
+var mockRpc: jest.Mock;
+
+function getMockRpc() {
+  if (!mockRpc) {
+    mockRpc = jest.fn();
+  }
+
+  return mockRpc;
+}
 
 const flushAsyncEffects = async (cycles = 4) => {
   for (let index = 0; index < cycles; index += 1) {
@@ -56,7 +66,10 @@ mockFetch.mockImplementation((url: RequestInfo) => {
       json: () => Promise.resolve({ session: null }),
     });
   }
-  return mockFetch(url);
+  return Promise.resolve({
+    ok: true,
+    json: () => Promise.resolve({}),
+  });
 });
 
 type ChannelStatusCallback = (status: string) => void;
@@ -69,7 +82,7 @@ jest.mock('../src/lib/appClient', () => ({
       getUser: jest.fn(),
     },
     from: jest.fn(),
-    rpc: jest.fn(),
+    rpc: getMockRpc(),
     channel: jest.fn(() => {
       const channelMock: {
         on: jest.Mock;
@@ -98,6 +111,28 @@ jest.mock('../src/lib/appClient', () => ({
       publish: jest.fn().mockResolvedValue({ data: null, error: null }),
     },
   },
+}));
+
+jest.mock('../src/lib/client/messages-client', () => ({
+  getConversations: jest.fn(() => getMockRpc()('get_conversations', {})),
+  markConversationMessagesRead: jest.fn((senderId: string, receiverId?: string | null) =>
+    getMockRpc()('mark_messages_as_read', {
+      sender_id_param: senderId,
+      receiver_id_param: receiverId ?? null,
+    })
+  ),
+}));
+
+jest.mock('../src/lib/client/social-client', () => ({
+  isBlocked: jest.fn((targetId: string) =>
+    getMockRpc()('is_blocked', { target_id: targetId }).then(({ data }: { data: unknown }) => !!data)
+  ),
+  isBlockedBy: jest.fn((targetId: string) =>
+    getMockRpc()('is_blocked_by', { target_id: targetId }).then(({ data }: { data: unknown }) => !!data)
+  ),
+  blockUser: jest.fn((targetId: string) =>
+    getMockRpc()('block_user', { target_id: targetId }).then(({ error }: { error: unknown }) => ({ error: error ?? null }))
+  ),
 }));
 
 // Mock next/navigation
@@ -189,7 +224,7 @@ describe('Messages Page', () => {
     (appClient.auth.getUser as jest.Mock).mockResolvedValue({ data: { user: mockUser }, error: null });
 
     // Mock RPCs
-    (appClient.rpc as jest.Mock).mockImplementation(buildRpcMock());
+    mockRpc.mockImplementation(buildRpcMock());
 
     // Mock DB queries
     (appClient.from as jest.Mock).mockImplementation((table) => {
@@ -233,7 +268,7 @@ describe('Messages Page', () => {
       resolveConversations = resolve;
     });
 
-    (appClient.rpc as jest.Mock).mockImplementation((fn: string) => {
+    mockRpc.mockImplementation((fn: string) => {
       if (fn === 'get_conversations') {
         return conversationsPromise;
       }
@@ -275,7 +310,7 @@ describe('Messages Page', () => {
       resolveConversations = resolve;
     });
 
-    (appClient.rpc as jest.Mock).mockImplementation((fn: string) => {
+    mockRpc.mockImplementation((fn: string) => {
       if (fn === 'get_conversations') {
         return conversationsPromise;
       }
@@ -392,7 +427,7 @@ describe('Messages Page', () => {
   });
 
   it('renders the empty conversations state when the RPC returns null data', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation(buildRpcMock({
+    mockRpc.mockImplementation(buildRpcMock({
       get_conversations: { data: null, error: null },
     }));
 
@@ -576,7 +611,7 @@ describe('Messages Page', () => {
 
   it('derives the selected profile name from loaded messages when the conversation name is missing', async () => {
     mockSearchParams.get.mockImplementation((key: string) => (key === 'conversation' ? 'user-1' : null));
-    (appClient.rpc as jest.Mock).mockImplementation(buildRpcMock({
+    mockRpc.mockImplementation(buildRpcMock({
       get_conversations: {
         data: [{ user_id: 'user-1', full_name: '', last_message: 'Hello', unread: 0 }],
         error: null,
@@ -702,7 +737,7 @@ describe('Messages Page', () => {
     };
     const profileSingleMock = jest.fn().mockResolvedValue({ data: null, error: null });
 
-    (appClient.rpc as jest.Mock).mockImplementation(buildRpcMock({
+    mockRpc.mockImplementation(buildRpcMock({
       get_conversations: { data: [], error: null },
     }));
     (appClient.from as jest.Mock).mockImplementation((table) => {
@@ -1023,7 +1058,7 @@ describe('Messages Page', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: messagesCopy.blockUserTitle }));
 
     await waitFor(() => {
-      expect(appClient.rpc).toHaveBeenCalledWith('block_user', { target_id: 'user-1' });
+      expect(mockRpc).toHaveBeenCalledWith('block_user', { target_id: 'user-1' });
       expect(toast.success).toHaveBeenCalledWith(messagesCopy.userBlocked);
     });
   });
@@ -1261,7 +1296,7 @@ describe('Messages Page', () => {
     fireEvent.click(screen.getByText('User One'));
     await waitFor(() => expect(screen.getByText('Hello there')).toBeInTheDocument());
 
-    const initialConversationCalls = (appClient.rpc as jest.Mock).mock.calls.filter(
+    const initialConversationCalls = mockRpc.mock.calls.filter(
       ([fn]) => fn === 'get_conversations'
     ).length;
 
@@ -1273,12 +1308,12 @@ describe('Messages Page', () => {
     });
 
     await waitFor(() => {
-      expect((appClient.rpc as jest.Mock).mock.calls.filter(([fn]) => fn === 'get_conversations').length)
+      expect(mockRpc.mock.calls.filter(([fn]) => fn === 'get_conversations').length)
         .toBeGreaterThan(initialConversationCalls);
       expect(screen.getByText('Realtime hello')).toBeInTheDocument();
     });
 
-    expect((appClient.rpc as jest.Mock).mock.calls.filter(([fn]) => fn === 'mark_messages_as_read').length)
+    expect(mockRpc.mock.calls.filter(([fn]) => fn === 'mark_messages_as_read').length)
       .toBeGreaterThan(0);
   });
 
@@ -1332,7 +1367,7 @@ describe('Messages Page', () => {
   });
 
   it('handles loadConversations error', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation(buildRpcMock({
+    mockRpc.mockImplementation(buildRpcMock({
       get_conversations: { data: null, error: { message: 'Conversations error' } },
     }));
 
@@ -1344,7 +1379,7 @@ describe('Messages Page', () => {
   });
 
   it('handles markMessagesAsRead error', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation(buildRpcMock({
+    mockRpc.mockImplementation(buildRpcMock({
       mark_messages_as_read: { error: { message: 'Mark read error' } },
     }));
 
@@ -1439,7 +1474,7 @@ describe('Messages Page', () => {
   });
 
   it('handles checkBlockedStatus error', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation(buildRpcMock({
+    mockRpc.mockImplementation(buildRpcMock({
       is_blocked: { data: null, error: { message: 'Blocked check error' } },
     }));
 
@@ -1454,7 +1489,7 @@ describe('Messages Page', () => {
   });
 
   it('shows the blocking notice when the current user blocked the conversation', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation(buildRpcMock({
+    mockRpc.mockImplementation(buildRpcMock({
       is_blocked: { data: true, error: null },
       is_blocked_by: { data: false, error: null },
     }));
@@ -1470,7 +1505,7 @@ describe('Messages Page', () => {
   });
 
   it('shows the blocked-by notice when the other user blocked the conversation', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation(buildRpcMock({
+    mockRpc.mockImplementation(buildRpcMock({
       is_blocked: { data: false, error: null },
       is_blocked_by: { data: true, error: null },
     }));
@@ -1486,7 +1521,7 @@ describe('Messages Page', () => {
   });
 
   it('handles blockUser error', async () => {
-    (appClient.rpc as jest.Mock).mockImplementation(buildRpcMock({
+    mockRpc.mockImplementation(buildRpcMock({
       block_user: { error: { message: 'Block error' } },
     }));
 
@@ -1652,7 +1687,7 @@ describe('Messages Page', () => {
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
-    expect(appClient.rpc).not.toHaveBeenCalledWith('block_user', expect.anything());
+    expect(mockRpc).not.toHaveBeenCalledWith('block_user', expect.anything());
   });
 
   it('clears the selected chat when the mobile back button is clicked', async () => {
@@ -1679,5 +1714,61 @@ describe('Messages Page', () => {
     await waitFor(() => {
       expect(screen.getByText(messagesCopy.emptyPrompt)).toBeInTheDocument();
     });
+  });
+
+  it('filters conversations by text and unread filter tab', async () => {
+    await renderMessagesPage();
+    await waitFor(() => {
+      expect(screen.getByText('User One')).toBeInTheDocument();
+      expect(screen.getByText('User Two')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /Unread/i }));
+    expect(screen.queryByText('User One')).not.toBeInTheDocument();
+    expect(screen.getByText('User Two')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /^All$/i }));
+    const filterInput = screen.getByLabelText('Filter conversations');
+    fireEvent.change(filterInput, { target: { value: 'User One' } });
+    expect(screen.getByText('User One')).toBeInTheDocument();
+    expect(screen.queryByText('User Two')).not.toBeInTheDocument();
+  });
+
+  it('shows starter icebreakers when opening an empty conversation', async () => {
+    (appClient.from as jest.Mock).mockImplementation((table) => {
+      if (table === 'messages') {
+        return {
+          select: jest.fn(() => ({
+            or: jest.fn(() => ({
+              order: jest.fn(() => ({
+                range: jest.fn().mockResolvedValue({ data: [], error: null }),
+              })),
+            })),
+          })),
+          insert: createInsertMock(),
+        };
+      }
+      return {
+        select: jest.fn(() => ({
+          eq: jest.fn(() => ({
+            single: jest.fn().mockResolvedValue({ data: null, error: null }),
+          })),
+        })),
+      };
+    });
+
+    await renderMessagesPage();
+    await waitFor(() => expect(screen.getByText('User One')).toBeInTheDocument());
+    fireEvent.click(screen.getByText('User One'));
+
+    await waitFor(() => {
+      expect(screen.getByText('Start the conversation')).toBeInTheDocument();
+    });
+
+    const opener = screen.getByRole('button', { name: /what have you been working on lately/i });
+    fireEvent.click(opener);
+    expect(screen.getByPlaceholderText(messagesCopy.typeMessagePlaceholder)).toHaveValue(
+      'Hey! Nice to connect — what have you been working on lately?'
+    );
   });
 });

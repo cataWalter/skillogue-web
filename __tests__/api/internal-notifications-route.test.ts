@@ -1,3 +1,5 @@
+import type { NextRequest } from 'next/server';
+
 export {};
 
 const mockGetCurrentUserFromRequest = jest.fn();
@@ -47,7 +49,7 @@ describe('/api/internal/notifications route', () => {
   it('returns 401 when the request is not authenticated', async () => {
     mockGetCurrentUserFromRequest.mockResolvedValueOnce(null);
 
-    const response = await routeHandlers.POST(createRequest({}) as any);
+    const response = await routeHandlers.POST(createRequest({}) as unknown as NextRequest);
 
     expect(response.status).toBe(401);
     await expect(response.json()).resolves.toEqual({ error: 'Not authenticated.' });
@@ -55,7 +57,7 @@ describe('/api/internal/notifications route', () => {
 
   it('validates required receiver and title fields', async () => {
     const missingReceiver = await routeHandlers.POST(
-      createRequest({ title: 'Hello' }) as any
+      createRequest({ title: 'Hello' }) as unknown as NextRequest
     );
 
     expect(missingReceiver.status).toBe(400);
@@ -64,7 +66,7 @@ describe('/api/internal/notifications route', () => {
     });
 
     const missingTitle = await routeHandlers.POST(
-      createRequest({ receiverId: 'user-2', title: '   ' }) as any
+      createRequest({ receiverId: 'user-2', title: '   ' }) as unknown as NextRequest
     );
 
     expect(missingTitle.status).toBe(400);
@@ -81,7 +83,7 @@ describe('/api/internal/notifications route', () => {
         title: '  Maintenance update  ',
         body: '  We are deploying tonight.  ',
         url: ' /status ',
-      }) as any
+      }) as unknown as NextRequest
     );
 
     expect(mockPublishNotification).toHaveBeenCalledWith({
@@ -102,7 +104,7 @@ describe('/api/internal/notifications route', () => {
     });
 
     const response = await routeHandlers.POST(
-      createRequest({ receiverId: 'user-2', title: 'Blocked' }) as any
+      createRequest({ receiverId: 'user-2', title: 'Blocked' }) as unknown as NextRequest
     );
 
     expect(response.status).toBe(400);

@@ -22,7 +22,7 @@ describe('e2e auth helpers', () => {
 					return null;
 				}),
 			},
-		} as any;
+		} as unknown as Parameters<typeof getE2EAdminSession>[0];
 
 		expect(getE2EAdminSession(request)).toBeNull();
 	});
@@ -40,7 +40,7 @@ describe('e2e auth helpers', () => {
 					name === E2E_AUTH_COOKIE_NAME ? { value: E2E_AUTH_ADMIN_COOKIE_VALUE } : undefined
 				),
 			},
-		} as any;
+		} as unknown as Parameters<typeof getE2EAdminSession>[0];
 
 		expect(getE2EAdminSession(request)).toEqual({
 			user: {
@@ -61,7 +61,7 @@ describe('e2e auth helpers', () => {
 					name === 'cookie' ? `ignored; ${E2E_AUTH_COOKIE_NAME}=${E2E_AUTH_ADMIN_COOKIE_VALUE}` : null
 				),
 			},
-		} as any;
+		} as unknown as Parameters<typeof getE2EAdminSession>[0];
 		expect(getE2EAdminSession(missingHeader)).toBeNull();
 
 		const missingCookie = {
@@ -79,7 +79,7 @@ describe('e2e auth helpers', () => {
 					return null;
 				}),
 			},
-		} as any;
+		} as unknown as Parameters<typeof getE2EAdminSession>[0];
 		expect(getE2EAdminSession(missingCookie)).toBeNull();
 
 		const validRequest = {
@@ -97,7 +97,7 @@ describe('e2e auth helpers', () => {
 					return null;
 				}),
 			},
-		} as any;
+		} as unknown as Parameters<typeof getE2EAdminSession>[0];
 
 		expect(getE2EAdminSession(validRequest)).toEqual({
 			user: {
@@ -118,7 +118,7 @@ describe('e2e auth helpers', () => {
 					name === E2E_AUTH_HEADER_NAME ? E2E_AUTH_ADMIN_COOKIE_VALUE : null
 				),
 			},
-		} as any;
+		} as unknown as Parameters<typeof getE2EAdminSession>[0];
 
 		expect(getE2EAdminSession(request)).toBeNull();
 	});
@@ -134,7 +134,7 @@ describe('e2e auth helpers', () => {
 			cookies: {
 				get: jest.fn(() => undefined),
 			},
-		} as any;
+		} as unknown as Parameters<typeof getE2EAdminSession>[0];
 
 		expect(getE2EAdminSession(request)).toBeNull();
 	});

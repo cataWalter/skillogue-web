@@ -15,7 +15,9 @@ const Footer: React.FC = () => {
                     {/* Brand Section */}
                     <div className="space-y-8 md:col-span-1">
                         <h2 className="text-foreground text-3xl font-bold">
-                            Skill<span className="text-brand">ogue</span>
+                            <Link href="/" aria-label="Skillogue home" className="inline-block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+                                Skill<span className="text-brand">ogue</span>
+                            </Link>
                         </h2>
                         <p className="text-faint text-base">
                             {componentCopy.footer.tagline}
@@ -89,10 +91,10 @@ const Footer: React.FC = () => {
 
                 {/* Copyright */}
                 <div className="mt-12 border-t border-line/30 pt-8">
-                    <p className="text-base text-faint text-center flex items-center justify-center gap-2">
+                    <p className="text-sm sm:text-base text-faint text-center flex flex-wrap items-center justify-center gap-2">
                         {componentCopy.footer.allRightsReserved(currentYear)}
                         <span className="text-connection">{componentCopy.footer.madeWith}</span>
-                        <Heart size={14} className="text-connection fill-connection animate-pulse" />
+                        <Heart size={14} aria-hidden="true" className="text-connection fill-connection animate-pulse" />
                         <span className="text-brand">{componentCopy.footer.passionDrivenPeople}</span>
                     </p>
                 </div>

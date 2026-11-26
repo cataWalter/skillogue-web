@@ -239,16 +239,10 @@ test.describe('Admin', () => {
       const dashboardPayload = clone(baseDashboardPayload);
       const baseURL = process.env.BASE_URL || 'http://localhost:3000';
       const { hostname } = new URL(baseURL);
-      const dialogMessages: string[] = [];
       const userQueries: string[] = [];
       const investigationRequests: string[] = [];
       let reportUpdateBody: Record<string, unknown> | null = null;
       let savedSettingsBody: Record<string, unknown> | null = null;
-
-      page.on('dialog', (dialog) => {
-        dialogMessages.push(dialog.message());
-        void dialog.accept();
-      });
 
       await page.context().setExtraHTTPHeaders({
         [E2E_AUTH_HEADER_NAME]: E2E_AUTH_ADMIN_COOKIE_VALUE,
@@ -397,10 +391,13 @@ test.describe('Admin', () => {
       await expect(page.getByText('Embedded queues')).toBeVisible();
       await expect(page.getByText('Alice Example')).toBeVisible();
 
-      await page.getByRole('button', { name: 'Mark reviewed' }).click();
+      await page.getByRole('button', { name: 'Mark reviewed' }).first().click();
+      const reviewDialog = page.getByRole('dialog', { name: 'Mark reviewed' });
+
+      await expect(reviewDialog.getByText('Mark this report as reviewed?')).toBeVisible();
+      await reviewDialog.getByRole('button', { name: 'Mark reviewed' }).click();
 
       await expect(page.getByRole('button', { name: 'Mark reviewed' })).toHaveCount(0);
-      expect(dialogMessages).toContain('Mark this report as reviewed?');
       expect(reportUpdateBody).toEqual({ status: 'reviewed' });
 
       // User investigation sub-page

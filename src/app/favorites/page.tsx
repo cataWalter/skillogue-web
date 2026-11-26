@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { getCurrentUserFromCookies } from '@/lib/server/current-user';
 import { AppDataService } from '@/lib/server/app-data-service';
-import FavoritesClient from './FavoritesClient';
+import FavoritesClient, { type SearchResult } from './FavoritesClient';
 
 export default async function FavoritesPage() {
     const currentUser = await getCurrentUserFromCookies();
@@ -16,6 +16,7 @@ export default async function FavoritesPage() {
     }
 
     const favorites = await service.getFavorites(currentUser.id);
+    const favoriteUsers = favorites.filter(Boolean) as unknown as SearchResult[];
 
-    return <FavoritesClient initialFavorites={(favorites as any[]).filter(Boolean)} />;
+    return <FavoritesClient initialFavorites={favoriteUsers} />;
 }

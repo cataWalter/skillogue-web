@@ -45,7 +45,7 @@ describe('SignUp Page', () => {
   it('validates empty fields', async () => {
     render(<SignUp />)
     fireEvent.click(screen.getByRole('button', { name: /sign up/i }))
-    expect(toast.error).toHaveBeenCalledWith('Please fill in both fields', { id: 'signup-error' })
+    expect(toast.error).toHaveBeenCalledWith('Enter your email and password.', { id: 'signup-error' })
   })
 
   it('validates password strength', async () => {
@@ -79,5 +79,17 @@ describe('SignUp Page', () => {
     fireEvent.click(screen.getByRole('button', { name: /sign up/i }))
     await waitFor(() => { expect(toast.error).toHaveBeenCalled() })
     consoleSpy.mockRestore()
+  })
+
+  it('routes straight to onboarding when email verification is not required', async () => {
+    mockSignUp.mockResolvedValue({ requiresEmailVerification: false })
+    render(<SignUp />)
+    fireEvent.change(screen.getByLabelText(/Email Address/i), { target: { value: 'test@example.com' } })
+    fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: 'Strong#1Pass' } })
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: /sign up/i }))
+    await waitFor(() => {
+      expect(mockPush).toHaveBeenCalledWith('/onboarding')
+    })
   })
 })

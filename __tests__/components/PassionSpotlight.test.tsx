@@ -19,7 +19,7 @@ describe('PassionSpotlight Component', () => {
     render(<PassionSpotlight />);
 
     await waitFor(() => {
-      expect(screen.getByText('Add passions to your profile to unlock personalized suggestions here.')).toBeInTheDocument();
+      expect(screen.getByText('Add passions to your profile to explore people with interests in common.')).toBeInTheDocument();
       expect(screen.getByText('Add your passions')).toBeInTheDocument();
     });
   });
@@ -111,7 +111,16 @@ describe('PassionSpotlight Component', () => {
     render(<PassionSpotlight userPassions={userPassions} />);
 
     await waitFor(() => {
-      expect(screen.getByText('Add passions to your profile to unlock personalized suggestions here.')).toBeInTheDocument();
+      expect(screen.getByText('Add passions to your profile to explore people with interests in common.')).toBeInTheDocument();
     });
+  });
+
+  it('links the CTA directly to search filtered by the featured passion', async () => {
+    const userPassions = [{ passion_id: 1, passions: { name: 'Coding' } }];
+
+    render(<PassionSpotlight userPassions={userPassions} />);
+
+    const link = await screen.findByRole('link', { name: 'Find people who love this' });
+    expect(link).toHaveAttribute('href', '/search?passion=Coding');
   });
 });

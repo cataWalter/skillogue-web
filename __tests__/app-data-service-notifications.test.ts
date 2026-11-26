@@ -3,8 +3,10 @@ const scheduleResponse = (...values: unknown[]) => {
   mockDbResponses.push(...values);
 };
 
-const makeChain = (): any => {
-  const chain: any = new Proxy(
+type MockChain = object;
+
+const makeChain = (): MockChain => {
+  const chain: MockChain = new Proxy(
     {},
     {
       get: (_target, prop: string) => {
@@ -14,10 +16,10 @@ const makeChain = (): any => {
         }
 
         if (prop === 'catch' || prop === 'finally') {
-          return (_fn: unknown) => chain;
+          return () => chain;
         }
 
-        return (..._args: unknown[]) => chain;
+        return () => chain;
       },
     }
   );

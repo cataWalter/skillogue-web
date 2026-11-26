@@ -2,6 +2,17 @@ import { render, waitFor, act } from '@testing-library/react';
 import DashboardClient from '../../src/app/dashboard/DashboardClient';
 import { appClient } from '../../src/lib/appClient';
 
+// eslint-disable-next-line no-var -- var is required: jest.mock factories read this before let/const initialize
+var mockRpc: jest.Mock;
+
+function getMockRpc() {
+    if (!mockRpc) {
+        mockRpc = jest.fn();
+    }
+
+    return mockRpc;
+}
+
 // Mock appClient client
 jest.mock('../../src/lib/appClient', () => ({
     appClient: {
@@ -11,8 +22,16 @@ jest.mock('../../src/lib/appClient', () => ({
             onAuthStateChange: jest.fn(() => ({ data: { subscription: { unsubscribe: jest.fn() } } })),
         },
         from: jest.fn(),
-        rpc: jest.fn(),
+        rpc: getMockRpc(),
     },
+}));
+
+jest.mock('../../src/lib/client/discovery-client', () => ({
+    getSuggestedProfiles: jest.fn((limit = 5) => getMockRpc()('get_suggested_profiles', { p_limit: limit })),
+}));
+
+jest.mock('../../src/lib/client/messages-client', () => ({
+    getRecentConversations: jest.fn((limit = 5) => getMockRpc()('get_recent_conversations', { p_limit: limit })),
 }));
 
 // Mock next/navigation
@@ -38,7 +57,7 @@ describe('Dashboard Error Handling', () => {
         const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => { });
 
         // Mock rpc calls with errors for conversations and suggestions
-        (appClient.rpc as jest.Mock).mockImplementation((rpcName) => {
+        mockRpc.mockImplementation((rpcName) => {
             if (rpcName === 'get_recent_conversations') {
                 return Promise.resolve({ data: null, error: { message: 'Convos Error' } });
             }
@@ -69,7 +88,7 @@ describe('Dashboard Error Handling', () => {
         });
 
         await waitFor(() => {
-            expect(appClient.rpc).toHaveBeenCalledWith('get_recent_conversations', expect.any(Object));
+            expect(mockRpc).toHaveBeenCalledWith('get_recent_conversations', expect.any(Object));
             expect(consoleSpy).toHaveBeenCalledWith('Error fetching conversations:', { message: 'Convos Error' });
             expect(consoleSpy).toHaveBeenCalledWith('Error fetching suggestions:', { message: 'Suggestions Error' });
             expect(consoleSpy).toHaveBeenCalledWith('Error fetching passions:', { message: 'Passions Error' });

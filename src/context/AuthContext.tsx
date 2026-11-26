@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext, useCallback, type ReactNode } from 'react';
+import { createContext, useContext, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useUser, useClerk } from '@clerk/nextjs';
 import { useSignIn, useSignUp } from '@clerk/nextjs/legacy';
 import { isAdminEmail } from '@/lib/admin';
@@ -63,13 +63,35 @@ const isE2EContext = () =>
   typeof window !== 'undefined' &&
   (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
+const extractClerkErrorMessage = (error: unknown, fallback: string): string => {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'errors' in error &&
+    Array.isArray((error as { errors: Array<{ longMessage?: string; message?: string }> }).errors)
+  ) {
+    const firstError = (error as { errors: Array<{ longMessage?: string; message?: string }> }).errors[0];
+    const clerkMsg = firstError?.longMessage || firstError?.message;
+    if (clerkMsg) return clerkMsg;
+  }
+  if (error instanceof Error && error.message) {
+    return error.message;
+  }
+  return fallback;
+};
+
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { user: clerkUser, isLoaded } = useUser();
   const { signIn: clerkSignIn, setActive: setSignInActive } = useSignIn();
-  const { signUp: clerkSignUp } = useSignUp();
+  const { signUp: clerkSignUp, setActive: setSignUpActive } = useSignUp();
   const { signOut: clerkSignOut } = useClerk();
+  const [e2eUser, setE2EUser] = useState<AuthUser | null>(null);
+  const [clientReady, setClientReady] = useState(false);
 
-  const e2eUser = getE2EAuthUser();
+  useEffect(() => {
+    setE2EUser(getE2EAuthUser());
+    setClientReady(true);
+  }, []);
 
   const authUser: AuthUser | null = e2eUser ?? (clerkUser
     ? (() => {
@@ -91,12 +113,22 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (isE2EContext() && email === E2E_UNVERIFIED_EMAIL) {
       throw new Error('Please verify your email before signing in');
     }
-    if (!clerkSignIn) throw new Error('Sign in not available');
-    const result = await clerkSignIn.create({ identifier: email, password });
-    if (result.status === 'complete') {
-      await setSignInActive?.({ session: result.createdSessionId });
-    } else {
+    if (!clerkSignIn) throw new Error('Sign in is not ready yet. Please try again.');
+    try {
+      const result = await clerkSignIn.create({ identifier: email, password });
+      if (result.status === 'complete') {
+        await setSignInActive?.({ session: result.createdSessionId });
+        return;
+      }
+      if (result.status === 'needs_second_factor' || result.status === 'needs_first_factor') {
+        throw new Error('Sign in failed: Additional verification is required to complete sign in.');
+      }
+      if (result.status === 'needs_new_password') {
+        throw new Error('Sign in failed: Please reset your password before signing in.');
+      }
       throw new Error('Sign in failed. Please try again.');
+    } catch (error) {
+      throw new Error(extractClerkErrorMessage(error, 'Sign in failed. Please check your credentials and try again.'));
     }
   };
 
@@ -105,10 +137,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     if (isE2EContext() && email === E2E_SIGNUP_SUCCESS_EMAIL) {
       return { requiresEmailVerification: true };
     }
-    if (!clerkSignUp) throw new Error('Sign up not available');
-    await clerkSignUp.create({ emailAddress: email, password });
-    await clerkSignUp.prepareEmailAddressVerification({ strategy: 'email_code' });
-    return { requiresEmailVerification: true };
+    if (!clerkSignUp) throw new Error('Sign up is not ready yet. Please try again.');
+    try {
+      const result = await clerkSignUp.create({ emailAddress: email, password });
+      if (result?.status === 'complete' && result.createdSessionId) {
+        await setSignUpActive?.({ session: result.createdSessionId });
+        return { requiresEmailVerification: false };
+      }
+      await clerkSignUp.prepareEmailAddressVerification({ strategy: 'email_code' });
+      return { requiresEmailVerification: true };
+    } catch (error) {
+      throw new Error(extractClerkErrorMessage(error, 'Unable to create your account. Please try again.'));
+    }
   };
 
   const signOut = async () => {
@@ -128,7 +168,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
     if (!clerkSignIn) throw new Error('Not available');
     await clerkSignIn.create({
-      strategy: 'reset_password_email_code' as any,
+      strategy: 'reset_password_email_code',
       identifier: email,
     });
   };
@@ -142,7 +182,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       value={{
         session,
         user: authUser,
-        loading: e2eUser ? false : !isLoaded,
+        loading: !clientReady || (e2eUser ? false : !isLoaded),
         signIn,
         signUp,
         signOut,

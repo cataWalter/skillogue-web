@@ -35,7 +35,7 @@ describe('/api/auth/account route', () => {
     jest.clearAllMocks();
     deleteProfile.mockResolvedValue(undefined);
     deleteUser.mockResolvedValue(undefined);
-    const { AppDataService } = require('../../src/lib/server/app-data-service');
+    const { AppDataService } = jest.requireMock('../../src/lib/server/app-data-service');
     AppDataService.mockImplementation(() => ({ deleteProfile }));
     mockClerkClient.mockResolvedValue({ users: { deleteUser } });
   });

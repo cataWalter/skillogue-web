@@ -12,6 +12,7 @@ import FormCard from '../../components/FormCard';
 import Input from '../../components/Input';
 import { Button } from '../../components/Button';
 import Spinner from '../../components/Spinner';
+import { getSafeRedirectPath } from '../../lib/auth-redirect';
 
 const EMAIL_VERIFICATION_REQUIRED_FRAGMENT = 'Please verify your email before signing in';
 
@@ -26,54 +27,80 @@ const Login: React.FC = () => {
     const [googleLoading, setGoogleLoading] = useState<boolean>(false);
     const [email, setEmail] = useState<string>('');
     const [password, setPassword] = useState<string>('');
+    const [emailError, setEmailError] = useState<string>('');
+    const [passwordError, setPasswordError] = useState<string>('');
+    const [formError, setFormError] = useState<string>('');
+    const [isHydrated, setIsHydrated] = useState<boolean>(false);
     const { signIn } = useAuth();
     const { signIn: clerkSignIn } = useSignIn();
     const router = useRouter();
     const searchParams = useSearchParams();
+    const rawRedirect = searchParams.get('redirect');
+    const destination = getSafeRedirectPath(rawRedirect);
 
     useEffect(() => {
         if (searchParams.get('error') === 'oauth') {
             const message = searchParams.get('message') ?? authCopy.login.unexpectedError;
+            setFormError(message);
             toast.error(message, { id: 'oauth-error' });
         }
     }, [searchParams]);
 
+    useEffect(() => {
+        setIsHydrated(true);
+    }, []);
+
+    const formDisabled = loading || !isHydrated;
+
     const handleGoogleSignIn = async () => {
+        setFormError('');
         setGoogleLoading(true);
         try {
-            await clerkSignIn?.authenticateWithRedirect({
+            if (!clerkSignIn) {
+                throw new Error(authCopy.login.unexpectedError);
+            }
+            await clerkSignIn.authenticateWithRedirect({
                 strategy: 'oauth_google',
                 redirectUrl: `${window.location.origin}/sso-callback`,
-                redirectUrlComplete: '/dashboard',
+                redirectUrlComplete: destination,
             });
         } catch (err) {
             console.error('[Google OAuth] sign-in error:', err);
-            toast.error(authCopy.login.unexpectedError, { id: 'google-oauth-error' });
+            const message = err instanceof Error && err.message ? err.message : authCopy.login.unexpectedError;
+            setFormError(message);
+            toast.error(message, { id: 'google-oauth-error' });
             setGoogleLoading(false);
         }
     };
 
     const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        if (!email || !password) {
+        setFormError('');
+        const trimmedEmail = email.trim();
+
+        if (!trimmedEmail || !password) {
+            if (!trimmedEmail) setEmailError('Email is required.');
+            if (!password) setPasswordError('Password is required.');
             toast.error(authCopy.login.emptyFieldsError, {
                 id: 'login-error',
             });
             return;
         }
+
         try {
             setLoading(true);
-            await signIn(email, password);
-            router.push('/dashboard');
+            await signIn(trimmedEmail, password);
+            router.push(destination);
         } catch (error: unknown) {
             console.error('Login error:', error);
             const message = error instanceof Error ? error.message : authCopy.login.unexpectedError;
 
             if (message.includes(EMAIL_VERIFICATION_REQUIRED_FRAGMENT)) {
-                router.push(buildResendVerificationUrl(email));
+                router.push(buildResendVerificationUrl(trimmedEmail));
                 return;
             }
 
+            setFormError(message);
             toast.error(message, {
                 id: 'login-error',
                 duration: 4000,
@@ -83,6 +110,8 @@ const Login: React.FC = () => {
         }
     };
 
+    const signUpHref = rawRedirect ? `/signup?redirect=${encodeURIComponent(rawRedirect)}` : '/signup';
+
     return (
         <FormCard title={authCopy.login.title} subtitle={authCopy.login.signInSubtitle}>
             {/* Google OAuth */}
@@ -90,7 +119,7 @@ const Login: React.FC = () => {
                 type="button"
                 variant="outline"
                 fullWidth
-                disabled={googleLoading || loading}
+                disabled={googleLoading || formDisabled}
                 onClick={handleGoogleSignIn}
                 className="mb-4 flex items-center justify-center gap-3"
             >
@@ -113,26 +142,34 @@ const Login: React.FC = () => {
                 )}
             </Button>
 
-            <div className="relative mb-6">
-                <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-line/20" />
-                </div>
-                <div className="relative flex justify-center text-xs">
-                    <span className="bg-card px-3 text-faint">or</span>
-                </div>
+            <div className="my-5 flex items-center gap-3">
+                <div className="h-px flex-1 bg-line/20" />
+                <span className="text-xs font-medium uppercase tracking-wider text-faint">or</span>
+                <div className="h-px flex-1 bg-line/20" />
             </div>
 
-            <form onSubmit={handleLogin} className="space-y-6">
+            {formError && (
+                <div role="alert" className="mb-5 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger-soft">
+                    {formError}
+                </div>
+            )}
+
+            <form onSubmit={handleLogin} className="space-y-5" noValidate>
                 <Input
                     id="email"
                     name="email"
                     type="email"
                     label={authCopy.login.email}
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                        setEmail(e.target.value);
+                        if (emailError) setEmailError('');
+                        if (formError) setFormError('');
+                    }}
+                    error={emailError}
                     placeholder={authCopy.login.emailPlaceholder}
                     autoComplete="email"
-                    disabled={loading}
+                    disabled={formDisabled}
                 />
 
                 <Input
@@ -141,13 +178,18 @@ const Login: React.FC = () => {
                     type="password"
                     label={authCopy.login.password}
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                        setPassword(e.target.value);
+                        if (passwordError) setPasswordError('');
+                        if (formError) setFormError('');
+                    }}
+                    error={passwordError}
                     placeholder={authCopy.login.passwordPlaceholder}
                     autoComplete="current-password"
-                    disabled={loading}
+                    disabled={formDisabled}
                 />
 
-                <Button type="submit" disabled={loading} fullWidth>
+                <Button type="submit" disabled={formDisabled} fullWidth>
                     {loading ? (
                         <span className="flex items-center justify-center">
                             <Spinner className="-ml-1 mr-3 h-5 w-5 text-white" />
@@ -165,7 +207,7 @@ const Login: React.FC = () => {
             <div className="mt-8 border-t border-line/20 pt-6 text-center">
                 <p className="mb-4 text-sm text-faint">
                     {authCopy.login.footerPrefix}{' '}
-                    <Link href="/signup" className="font-medium text-brand transition hover:text-brand-soft">
+                    <Link href={signUpHref} className="font-medium text-brand transition hover:text-brand-soft">
                         {authCopy.login.signUp}
                     </Link>
                 </p>

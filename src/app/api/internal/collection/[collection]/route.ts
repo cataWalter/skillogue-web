@@ -13,7 +13,7 @@ export async function POST(
     const service = new AppDataService(userId);
     const result = payload.action
       ? await service.executeCollectionOperation(collection, payload)
-      : await service.executeCompatRpc(payload.name ?? collection, payload.args ?? payload);
+      : { data: null, error: { message: 'Missing collection action.' } };
 
     return NextResponse.json(result);
   } catch (error) {

@@ -1,6 +1,7 @@
 // src/components/ProfileCard.tsx
 import React from 'react';
-import { ShieldCheck, User, MapPin, BookOpen, Heart, Calendar, Languages, Clock, LogIn } from 'lucide-react';
+import Link from 'next/link';
+import { ShieldCheck, User, MapPin, BookOpen, Heart, Calendar, Languages, Clock, LogIn, Sparkles } from 'lucide-react';
 import Avatar from './Avatar';
 import { FullProfile } from '../types';
 import {
@@ -17,6 +18,7 @@ interface ProfileCardProps {
     profile: FullProfile;
     passions: string[];
     languages: string[];
+    sharedPassions?: string[];
     actionSlot: React.ReactNode;
 }
 
@@ -52,7 +54,8 @@ const DetailItem: React.FC<{ icon: React.ReactNode; label: string; value?: strin
     );
 };
 
-const ProfileCard: React.FC<ProfileCardProps> = ({ profile, passions, languages, actionSlot }) => {
+const ProfileCard: React.FC<ProfileCardProps> = ({ profile, passions, languages, sharedPassions = [], actionSlot }) => {
+    const sharedSet = new Set(sharedPassions);
     const displayName = getDisplayName(profile.first_name, profile.last_name);
     const aboutHeading = getAboutHeading(profile);
     const aboutText = getDisplayBio(profile.about_me);
@@ -85,6 +88,12 @@ const ProfileCard: React.FC<ProfileCardProps> = ({ profile, passions, languages,
                                 <span className="glass-surface flex items-center gap-1 rounded-full px-3 py-1.5">
                                     <Calendar size={14} />
                                     {profileCopy.yearsOld(displayAge)}
+                                </span>
+                            )}
+                            {sharedPassions.length > 0 && (
+                                <span className="flex items-center gap-1.5 rounded-full border border-connection/30 bg-connection/15 px-3 py-1.5 font-medium text-connection-soft">
+                                    <Sparkles size={14} aria-hidden="true" />
+                                    {sharedPassions.length} shared {sharedPassions.length === 1 ? 'passion' : 'passions'}
                                 </span>
                             )}
                         </div>
@@ -125,11 +134,21 @@ const ProfileCard: React.FC<ProfileCardProps> = ({ profile, passions, languages,
                             <h2 className="text-lg sm:text-xl font-semibold">{commonLabels.passions}</h2>
                         </div>
                         <div className="flex flex-wrap gap-2 sm:gap-3 pl-0 sm:pl-9">
-                            {passions.map((passion) => (
-                                <span key={passion} className="rounded-full border border-brand/20 bg-brand/10 px-3 py-1 text-xs text-brand shadow-glass-sm sm:px-4 sm:py-2 sm:text-sm">
-                                    {passion}
-                                </span>
-                            ))}
+                            {passions.map((passion) => {
+                                const isShared = sharedSet.has(passion);
+                                return (
+                                    <Link
+                                        key={passion}
+                                        href={`/search?passion=${encodeURIComponent(passion)}`}
+                                        className={`rounded-full border px-3 py-1 text-xs shadow-glass-sm transition sm:px-4 sm:py-2 sm:text-sm ${isShared
+                                            ? 'border-connection/40 bg-connection/15 font-semibold text-connection-soft hover:bg-connection/25'
+                                            : 'border-brand/20 bg-brand/10 text-brand hover:bg-brand/20'
+                                            }`}
+                                    >
+                                        {passion}
+                                    </Link>
+                                );
+                            })}
                         </div>
                     </div>
                 )}

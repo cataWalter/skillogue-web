@@ -73,7 +73,7 @@ describe('/api/auth/session route', () => {
   });
 
   it('returns e2e session when e2e header present', async () => {
-    const { getE2EAdminSession } = require('../../src/lib/e2e-auth');
+    const { getE2EAdminSession } = jest.requireMock('../../src/lib/e2e-auth');
     getE2EAdminSession.mockReturnValueOnce({ user: { id: 'e2e-user', email: 'a@b.com', isAdmin: true }, expires: null });
     const response = await routeHandlers.GET(createRequest());
     const body = await response.json();

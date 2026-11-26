@@ -3,6 +3,17 @@ import SearchPage from '../../src/app/search/page';
 import { appClient } from '../../src/lib/appClient';
 import '@testing-library/jest-dom';
 
+// eslint-disable-next-line no-var -- var is required: jest.mock factories read this before let/const initialize
+var mockRpc: jest.Mock;
+
+function getMockRpc() {
+  if (!mockRpc) {
+    mockRpc = jest.fn();
+  }
+
+  return mockRpc;
+}
+
 // Mock App Client client
 jest.mock('../../src/lib/appClient', () => ({
   appClient: {
@@ -11,9 +22,15 @@ jest.mock('../../src/lib/appClient', () => ({
       getSession: jest.fn(),
     },
     from: jest.fn(),
-    rpc: jest.fn(),
+    rpc: getMockRpc(),
   },
 }));
+
+jest.mock('../../src/lib/client/discovery-client', () => {
+  return {
+    searchProfiles: jest.fn((payload: unknown) => getMockRpc()('search_profiles', payload)),
+  };
+});
 
 jest.mock('../../src/hooks/useProfileGate', () => ({
   useProfileGate: jest.fn(),
@@ -60,7 +77,7 @@ describe('Search Integration Flow', () => {
     (appClient.auth.getSession as jest.Mock).mockResolvedValue({ data: { session: mockSession }, error: null });
 
     // Mock RPCs
-    (appClient.rpc as jest.Mock).mockImplementation((fn) => {
+    mockRpc.mockImplementation((fn) => {
       if (fn === 'search_profiles') return Promise.resolve({ data: mockResults, error: null });
       return Promise.resolve({ data: [], error: null });
     });
@@ -109,7 +126,7 @@ describe('Search Integration Flow', () => {
 
     // Wait for debounce and effect
     await waitFor(() => {
-      expect(appClient.rpc).toHaveBeenCalledWith(
+      expect(mockRpc).toHaveBeenCalledWith(
         'search_profiles',
         expect.objectContaining({ p_query: 'Bob' })
       );
@@ -132,7 +149,7 @@ describe('Search Integration Flow', () => {
       first_name: `User ${i}`
     }));
 
-    (appClient.rpc as jest.Mock).mockResolvedValue({ data: manyResults, error: null });
+    mockRpc.mockResolvedValue({ data: manyResults, error: null });
 
     render(<SearchPage />);
 
@@ -143,7 +160,7 @@ describe('Search Integration Flow', () => {
     fireEvent.submit(form!);
 
     await waitFor(() => {
-      expect(appClient.rpc).toHaveBeenCalledWith('search_profiles', expect.objectContaining({ p_query: 'Alice', p_offset: 0 }));
+      expect(mockRpc).toHaveBeenCalledWith('search_profiles', expect.objectContaining({ p_query: 'Alice', p_offset: 0 }));
     });
 
     // Test Load More
@@ -151,7 +168,7 @@ describe('Search Integration Flow', () => {
     fireEvent.click(loadMoreButton);
 
     await waitFor(() => {
-      expect(appClient.rpc).toHaveBeenCalledWith('search_profiles', expect.objectContaining({ p_query: 'Alice', p_offset: 10 }));
+      expect(mockRpc).toHaveBeenCalledWith('search_profiles', expect.objectContaining({ p_query: 'Alice', p_offset: 10 }));
     });
   });
 

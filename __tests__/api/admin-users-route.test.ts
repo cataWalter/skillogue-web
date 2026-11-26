@@ -1,5 +1,8 @@
+import type { NextRequest } from 'next/server';
 import { AppDataService } from '../../src/lib/server/app-data-service';
 import { requireAdminRequest } from '../../src/lib/server/admin-auth';
+
+type RouteContext = { params: Promise<{ id: string }> };
 
 jest.mock('../../src/lib/server/app-data-service', () => ({
     AppDataService: jest.fn(),
@@ -71,7 +74,7 @@ describe('admin users routes', () => {
     });
 
     it('lists searchable admin users', async () => {
-        const response = await usersRoute.GET(createRequest('http://localhost/api/admin/users?query=alice') as any);
+        const response = await usersRoute.GET(createRequest('http://localhost/api/admin/users?query=alice') as unknown as NextRequest);
 
         expect(listAdminProfiles).toHaveBeenCalledWith({ query: 'alice', limit: 8 });
         await expect(response.json()).resolves.toEqual([{ id: 'user-1', displayName: 'Alice Example' }]);
@@ -81,21 +84,21 @@ describe('admin users routes', () => {
         const deniedResponse = { status: 403, json: async () => ({ error: 'Forbidden' }) };
         (requireAdminRequest as jest.Mock).mockResolvedValueOnce({ response: deniedResponse });
 
-        const denied = await usersRoute.GET(createRequest('http://localhost/api/admin/users') as any);
+        const denied = await usersRoute.GET(createRequest('http://localhost/api/admin/users') as unknown as NextRequest);
 
         expect(denied).toBe(deniedResponse);
 
         listAdminProfiles.mockRejectedValueOnce(new Error('boom'));
-        const response = await usersRoute.GET(createRequest('http://localhost/api/admin/users') as any);
+        const response = await usersRoute.GET(createRequest('http://localhost/api/admin/users') as unknown as NextRequest);
 
         expect(response.status).toBe(500);
         await expect(response.json()).resolves.toEqual({ error: 'Failed to fetch admin users' });
     });
 
     it('returns a detailed admin investigation payload', async () => {
-        const response = await detailRoute.GET(createRequest('http://localhost/api/admin/users/user-1') as any, {
+        const response = await detailRoute.GET(createRequest('http://localhost/api/admin/users/user-1') as unknown as NextRequest, {
             params: Promise.resolve({ id: 'user-1' }),
-        } as any);
+        } as unknown as RouteContext);
 
         expect(getAdminUserInvestigation).toHaveBeenCalledWith('user-1');
         await expect(response.json()).resolves.toEqual({ user: { id: 'user-1', displayName: 'Alice Example' } });
@@ -105,16 +108,16 @@ describe('admin users routes', () => {
         const deniedResponse = { status: 401, json: async () => ({ error: 'Unauthorized' }) };
         (requireAdminRequest as jest.Mock).mockResolvedValueOnce({ response: deniedResponse });
 
-        const denied = await detailRoute.GET(createRequest('http://localhost/api/admin/users/user-1') as any, {
+        const denied = await detailRoute.GET(createRequest('http://localhost/api/admin/users/user-1') as unknown as NextRequest, {
             params: Promise.resolve({ id: 'user-1' }),
-        } as any);
+        } as unknown as RouteContext);
 
         expect(denied).toBe(deniedResponse);
 
         getAdminUserInvestigation.mockRejectedValueOnce(new Error('boom'));
-        const response = await detailRoute.GET(createRequest('http://localhost/api/admin/users/user-1') as any, {
+        const response = await detailRoute.GET(createRequest('http://localhost/api/admin/users/user-1') as unknown as NextRequest, {
             params: Promise.resolve({ id: 'user-1' }),
-        } as any);
+        } as unknown as RouteContext);
 
         expect(response.status).toBe(500);
         await expect(response.json()).resolves.toEqual({ error: 'Failed to fetch admin user investigation' });
@@ -125,8 +128,8 @@ describe('admin users routes', () => {
             createRequest('http://localhost/api/admin/users/user-1/actions', {
                 action: 'send-message',
                 content: 'Please update your verification documents.',
-            }) as any,
-            { params: Promise.resolve({ id: 'user-1' }) } as any
+            }) as unknown as NextRequest,
+            { params: Promise.resolve({ id: 'user-1' }) } as unknown as RouteContext
         );
 
         expect(sendAdminMessage).toHaveBeenCalledWith({
@@ -144,8 +147,8 @@ describe('admin users routes', () => {
                 title: '  Profile review  ',
                 content: '  Please review your profile.  ',
                 url: '/admin',
-            }) as any,
-            { params: Promise.resolve({ id: 'user-1' }) } as any
+            }) as unknown as NextRequest,
+            { params: Promise.resolve({ id: 'user-1' }) } as unknown as RouteContext
         );
 
         expect(sendAdminNotification).toHaveBeenCalledWith({
@@ -161,8 +164,8 @@ describe('admin users routes', () => {
             createRequest('http://localhost/api/admin/users/user-1/actions', {
                 action: 'toggle-follow-up',
                 followUp: true,
-            }) as any,
-            { params: Promise.resolve({ id: 'user-1' }) } as any
+            }) as unknown as NextRequest,
+            { params: Promise.resolve({ id: 'user-1' }) } as unknown as RouteContext
         );
 
         expect(toggleAdminFollowUp).toHaveBeenCalledWith('user-1', true);
@@ -174,8 +177,8 @@ describe('admin users routes', () => {
             createRequest('http://localhost/api/admin/users/user-1/actions', {
                 action: 'toggle-verification',
                 verified: true,
-            }) as any,
-            { params: Promise.resolve({ id: 'user-1' }) } as any
+            }) as unknown as NextRequest,
+            { params: Promise.resolve({ id: 'user-1' }) } as unknown as RouteContext
         );
 
         expect(setAdminUserVerified).toHaveBeenCalledWith('user-1', true);
@@ -188,8 +191,8 @@ describe('admin users routes', () => {
                 action: 'send-notification',
                 title: '',
                 content: '',
-            }) as any,
-            { params: Promise.resolve({ id: 'user-1' }) } as any
+            }) as unknown as NextRequest,
+            { params: Promise.resolve({ id: 'user-1' }) } as unknown as RouteContext
         );
 
         expect(sendAdminNotification).not.toHaveBeenCalled();
@@ -202,8 +205,8 @@ describe('admin users routes', () => {
             createRequest('http://localhost/api/admin/users/user-1/actions', {
                 action: 'send-message',
                 content: '   ',
-            }) as any,
-            { params: Promise.resolve({ id: 'user-1' }) } as any
+            }) as unknown as NextRequest,
+            { params: Promise.resolve({ id: 'user-1' }) } as unknown as RouteContext
         );
         expect(messageResponse.status).toBe(400);
         await expect(messageResponse.json()).resolves.toEqual({ error: 'Message content is required.' });
@@ -212,8 +215,8 @@ describe('admin users routes', () => {
             createRequest('http://localhost/api/admin/users/user-1/actions', {
                 action: 'toggle-verification',
                 verified: 'yes',
-            }) as any,
-            { params: Promise.resolve({ id: 'user-1' }) } as any
+            }) as unknown as NextRequest,
+            { params: Promise.resolve({ id: 'user-1' }) } as unknown as RouteContext
         );
         expect(verificationResponse.status).toBe(400);
         await expect(verificationResponse.json()).resolves.toEqual({
@@ -224,8 +227,8 @@ describe('admin users routes', () => {
             createRequest('http://localhost/api/admin/users/user-1/actions', {
                 action: 'toggle-follow-up',
                 followUp: 'yes',
-            }) as any,
-            { params: Promise.resolve({ id: 'user-1' }) } as any
+            }) as unknown as NextRequest,
+            { params: Promise.resolve({ id: 'user-1' }) } as unknown as RouteContext
         );
         expect(followUpResponse.status).toBe(400);
         await expect(followUpResponse.json()).resolves.toEqual({
@@ -235,8 +238,8 @@ describe('admin users routes', () => {
         const unsupported = await actionsRoute.POST(
             createRequest('http://localhost/api/admin/users/user-1/actions', {
                 action: 'archive-user',
-            }) as any,
-            { params: Promise.resolve({ id: 'user-1' }) } as any
+            }) as unknown as NextRequest,
+            { params: Promise.resolve({ id: 'user-1' }) } as unknown as RouteContext
         );
         expect(unsupported.status).toBe(400);
         await expect(unsupported.json()).resolves.toEqual({ error: 'Unsupported admin action.' });
@@ -247,16 +250,16 @@ describe('admin users routes', () => {
         (requireAdminRequest as jest.Mock).mockResolvedValueOnce({ response: deniedResponse });
 
         const denied = await actionsRoute.POST(
-            createRequest('http://localhost/api/admin/users/user-1/actions', { action: 'send-message', content: 'Hello' }) as any,
-            { params: Promise.resolve({ id: 'user-1' }) } as any
+            createRequest('http://localhost/api/admin/users/user-1/actions', { action: 'send-message', content: 'Hello' }) as unknown as NextRequest,
+            { params: Promise.resolve({ id: 'user-1' }) } as unknown as RouteContext
         );
 
         expect(denied).toBe(deniedResponse);
 
         sendAdminMessage.mockRejectedValueOnce(new Error('boom'));
         const response = await actionsRoute.POST(
-            createRequest('http://localhost/api/admin/users/user-1/actions', { action: 'send-message', content: 'Hello' }) as any,
-            { params: Promise.resolve({ id: 'user-1' }) } as any
+            createRequest('http://localhost/api/admin/users/user-1/actions', { action: 'send-message', content: 'Hello' }) as unknown as NextRequest,
+            { params: Promise.resolve({ id: 'user-1' }) } as unknown as RouteContext
         );
 
         expect(response.status).toBe(500);

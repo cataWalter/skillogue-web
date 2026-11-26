@@ -1,14 +1,29 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import FavoritesClient from '../src/app/favorites/FavoritesClient';
-import { appClient } from '../src/lib/appClient';
+import type { SearchResult } from '../src/app/favorites/FavoritesClient';
 import { favoritesCopy } from '../src/lib/app-copy';
 import toast from 'react-hot-toast';
 import '@testing-library/jest-dom';
 
+// eslint-disable-next-line no-var -- var is required: jest.mock factories read this before let/const initialize
+var mockRpc: jest.Mock;
+
+function getMockRpc() {
+  if (!mockRpc) {
+    mockRpc = jest.fn();
+  }
+
+  return mockRpc;
+}
+
 jest.mock('../src/lib/appClient', () => ({
   appClient: {
-    rpc: jest.fn(),
+    rpc: getMockRpc(),
   },
+}));
+
+jest.mock('../src/lib/client/social-client', () => ({
+  unsaveProfile: jest.fn((targetId: string) => getMockRpc()('unsave_profile', { target_id: targetId })),
 }));
 
 jest.mock('../src/components/Avatar', () => ({
@@ -24,7 +39,7 @@ jest.mock('react-hot-toast', () => ({
   },
 }));
 
-const emptyFavorites: any[] = [];
+const emptyFavorites: SearchResult[] = [];
 
 const mockFavorites = [
   {
@@ -65,16 +80,15 @@ describe('FavoritesClient', () => {
   });
 
   it('renders private profile correctly', () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const privateFavorites = [
       { id: '1', first_name: 'John', last_name: 'Doe', is_private: true, created_at: '2023-01-01', profilepassions: [], profile_languages: [] },
-    ] as any[];
+    ] as unknown as SearchResult[];
     render(<FavoritesClient initialFavorites={privateFavorites} />);
     expect(screen.getByText(favoritesCopy.privateProfile)).toBeInTheDocument();
   });
 
   it('removes a favorite when trash icon is clicked', async () => {
-    (appClient.rpc as jest.Mock).mockResolvedValueOnce({ data: null, error: null });
+    getMockRpc().mockResolvedValueOnce({ data: null, error: null });
 
     render(<FavoritesClient initialFavorites={mockFavorites} />);
     expect(screen.getByText('John Doe')).toBeInTheDocument();
@@ -85,7 +99,7 @@ describe('FavoritesClient', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: favoritesCopy.removeTitle }));
 
     await waitFor(() => {
-      expect(appClient.rpc).toHaveBeenCalledWith('unsave_profile', { target_id: '1' });
+      expect(getMockRpc()).toHaveBeenCalledWith('unsave_profile', { target_id: '1' });
       expect(screen.queryByText('John Doe')).not.toBeInTheDocument();
     });
   });
@@ -97,12 +111,12 @@ describe('FavoritesClient', () => {
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
 
-    expect(appClient.rpc).not.toHaveBeenCalled();
+    expect(getMockRpc()).not.toHaveBeenCalled();
     expect(screen.getByText('John Doe')).toBeInTheDocument();
   });
 
   it('handles remove error', async () => {
-    (appClient.rpc as jest.Mock).mockResolvedValueOnce({ error: { message: 'Network error' } });
+    getMockRpc().mockResolvedValueOnce({ error: { message: 'Network error' } });
 
     render(<FavoritesClient initialFavorites={mockFavorites} />);
     fireEvent.click(screen.getByTitle(favoritesCopy.removeTitle));
@@ -159,5 +173,36 @@ describe('FavoritesClient', () => {
     expect(screen.queryByText('John Doe')).not.toBeInTheDocument();
     expect(screen.getByText('Skillogue user')).toBeInTheDocument();
     expect(screen.getByText('This user has not added a bio yet.')).toBeInTheDocument();
+  });
+
+  it('filters favorite profiles by search input', () => {
+    const multipleFavorites: SearchResult[] = [
+      ...mockFavorites,
+      {
+        id: '2',
+        first_name: 'Alice',
+        last_name: 'Smith',
+        about_me: 'Painter',
+        location: 'Paris, France',
+        age: 30,
+        gender: 'Female',
+        profile_languages: ['French'],
+        created_at: '2023-02-01',
+        profilepassions: ['Painting'],
+        is_private: false,
+      },
+    ];
+    render(<FavoritesClient initialFavorites={multipleFavorites} />);
+
+    const filterInput = screen.getByLabelText('Filter saved profiles');
+    fireEvent.change(filterInput, { target: { value: 'Painting' } });
+
+    expect(screen.getByText('Alice Smith')).toBeInTheDocument();
+    expect(screen.queryByText('John Doe')).not.toBeInTheDocument();
+
+    fireEvent.change(filterInput, { target: { value: 'NoSuchThing' } });
+    expect(screen.getByText(/No saved profiles match/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filter' }));
+    expect(screen.getByText('John Doe')).toBeInTheDocument();
   });
 });

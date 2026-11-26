@@ -1,3 +1,4 @@
+import type { NextRequest } from 'next/server';
 import { AppDataService } from '../../src/lib/server/app-data-service';
 import { requireAdminRequest } from '../../src/lib/server/admin-auth';
 
@@ -63,7 +64,7 @@ describe('/api/admin/settings route', () => {
     });
 
     it('returns the current admin settings', async () => {
-        const response = await routeHandlers.GET(createRequest('http://localhost/api/admin/settings') as any);
+        const response = await routeHandlers.GET(createRequest('http://localhost/api/admin/settings') as unknown as NextRequest);
 
         expect(getAdminSettings).toHaveBeenCalled();
         await expect(response.json()).resolves.toEqual(
@@ -77,7 +78,7 @@ describe('/api/admin/settings route', () => {
         const deniedResponse = { status: 403, json: async () => ({ error: 'Forbidden' }) };
         (requireAdminRequest as jest.Mock).mockResolvedValueOnce({ response: deniedResponse });
 
-        const response = await routeHandlers.GET(createRequest('http://localhost/api/admin/settings') as any);
+        const response = await routeHandlers.GET(createRequest('http://localhost/api/admin/settings') as unknown as NextRequest);
 
         expect(AppDataService).not.toHaveBeenCalled();
         expect(response).toBe(deniedResponse);
@@ -86,7 +87,7 @@ describe('/api/admin/settings route', () => {
     it('returns a 500 response when loading settings fails', async () => {
         getAdminSettings.mockRejectedValueOnce(new Error('boom'));
 
-        const response = await routeHandlers.GET(createRequest('http://localhost/api/admin/settings') as any);
+        const response = await routeHandlers.GET(createRequest('http://localhost/api/admin/settings') as unknown as NextRequest);
 
         expect(response.status).toBe(500);
         await expect(response.json()).resolves.toEqual({ error: 'Failed to fetch admin settings' });
@@ -98,7 +99,7 @@ describe('/api/admin/settings route', () => {
                 maintenanceBannerText: 'Scheduled maintenance at 10pm UTC',
                 moderationHold: true,
                 followUpUserIds: ['user-1'],
-            }) as any
+            }) as unknown as NextRequest
         );
 
         expect(updateAdminSettings).toHaveBeenCalledWith({
@@ -115,7 +116,7 @@ describe('/api/admin/settings route', () => {
                 maintenanceBannerText: 123,
                 moderationHold: 'yes',
                 followUpUserIds: 'user-1',
-            }) as any
+            }) as unknown as NextRequest
         );
 
         expect(updateAdminSettings).toHaveBeenCalledWith({
@@ -129,12 +130,12 @@ describe('/api/admin/settings route', () => {
         const deniedResponse = { status: 401, json: async () => ({ error: 'Unauthorized' }) };
         (requireAdminRequest as jest.Mock).mockResolvedValueOnce({ response: deniedResponse });
 
-        const denied = await routeHandlers.PATCH(createRequest('http://localhost/api/admin/settings', {}) as any);
+        const denied = await routeHandlers.PATCH(createRequest('http://localhost/api/admin/settings', {}) as unknown as NextRequest);
 
         expect(denied).toBe(deniedResponse);
 
         updateAdminSettings.mockRejectedValueOnce(new Error('boom'));
-        const response = await routeHandlers.PATCH(createRequest('http://localhost/api/admin/settings', {}) as any);
+        const response = await routeHandlers.PATCH(createRequest('http://localhost/api/admin/settings', {}) as unknown as NextRequest);
 
         expect(response.status).toBe(500);
         await expect(response.json()).resolves.toEqual({ error: 'Failed to update admin settings' });

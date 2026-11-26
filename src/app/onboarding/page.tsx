@@ -29,18 +29,18 @@ interface LocationState {
 const STEP_CONFIG = [
     {
         icon: <User size={22} />,
-        title: 'The Basics',
-        subtitle: 'Tell us a little about yourself.',
+        title: 'Introduce yourself',
+        subtitle: 'Add the details people will see on your profile.',
     },
     {
         icon: <MapPin size={22} />,
-        title: 'Your Location',
-        subtitle: 'Where are you based?',
+        title: 'Where you are',
+        subtitle: 'Choose your location to discover people in your area.',
     },
     {
         icon: <Sparkles size={22} />,
-        title: 'Your Interests',
-        subtitle: 'What are you passionate about?',
+        title: 'What you love',
+        subtitle: 'Choose at least 3 passions and up to 5 languages.',
     },
 ];
 

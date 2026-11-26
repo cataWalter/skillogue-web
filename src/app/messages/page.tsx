@@ -1,10 +1,19 @@
 'use client';
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { ArrowLeft, Loader2, Send, Flag, ShieldAlert, MessageSquare, Ban } from 'lucide-react';
+import { ArrowLeft, Loader2, Send, Flag, ShieldAlert, MessageSquare, Ban, Search, Sparkles } from 'lucide-react';
 import { appClient } from '../../lib/appClient';
+import {
+    getConversations as fetchConversations,
+    markConversationMessagesRead,
+} from '@/lib/client/messages-client';
+import {
+    blockUser as blockSocialUser,
+    isBlocked as getIsBlocked,
+    isBlockedBy as getIsBlockedBy,
+} from '@/lib/client/social-client';
 import Avatar from '../../components/Avatar';
 import ConfirmationModal from '../../components/ConfirmationModal';
 import ReportModal from '../../components/ReportModal';
@@ -14,6 +23,8 @@ import Skeleton from '../../components/Skeleton';
 import { getDisplayFullName, getDisplayName } from '@/lib/profile-display';
 import { commonLabels, messagesCopy } from '@/lib/app-copy';
 import { useProfileGate } from '@/hooks/useProfileGate';
+import { getProfilePassions } from '@/lib/client/profile-client';
+import { formatMessageDate } from '@/lib/format-date';
 import toast from 'react-hot-toast';
 
 import type { Profile, Message, Conversation } from '@/lib/messages-cache';
@@ -86,6 +97,9 @@ const Messages: React.FC = () => {
     const [isReportModalOpen, setReportModalOpen] = useState(false);
     const [isBlockConfirmOpen, setIsBlockConfirmOpen] = useState(false);
     const [onlineUsers, setOnlineUsers] = useState<Set<string>>(new Set());
+    const [conversationFilter, setConversationFilter] = useState('');
+    const [conversationMode, setConversationMode] = useState<'all' | 'unread'>('all');
+    const [sharedChatPassions, setSharedChatPassions] = useState<string[]>([]);
 
     const messagesContainerRef = useRef<HTMLDivElement>(null);
     const userScrolledUp = useRef(false);
@@ -106,6 +120,9 @@ const Messages: React.FC = () => {
     useEffect(() => {
         if (chatWith) {
             setSelectedChat(chatWith);
+            setPage(1);
+            setHasMore(true);
+            userScrolledUp.current = false;
         }
     }, [chatWith]);
 
@@ -186,7 +203,7 @@ const Messages: React.FC = () => {
         }
 
         try {
-            const { data, error } = await appClient.rpc('get_conversations', { current_user_id: userId });
+            const { data, error } = await fetchConversations<Conversation[]>();
 
             if (error) {
                 console.error('Error loading conversations:', error);
@@ -211,6 +228,7 @@ const Messages: React.FC = () => {
             .select(`
                 id,
                 created_at,
+                read_at,
                 sender_id,
                 receiver_id,
                 content,
@@ -236,10 +254,7 @@ const Messages: React.FC = () => {
 
     const markMessagesAsRead = useCallback(async () => {
         if (!selectedChat || !user) return;
-        const { error } = await appClient.rpc('mark_messages_as_read', {
-            sender_id_param: selectedChat,
-            receiver_id_param: user.id
-        });
+        const { error } = await markConversationMessagesRead(selectedChat, user.id);
         if (error) console.error('Error marking messages as read:', error);
         else loadConversations();
     }, [selectedChat, user, loadConversations]);
@@ -331,6 +346,7 @@ const Messages: React.FC = () => {
                 .select(`
                     id,
                     created_at,
+                    read_at,
                     sender_id,
                     receiver_id,
                     content,
@@ -418,6 +434,7 @@ const Messages: React.FC = () => {
                 .select(`
                     id,
                     created_at,
+                    read_at,
                     sender_id,
                     receiver_id,
                     content,
@@ -445,7 +462,7 @@ const Messages: React.FC = () => {
                 table: 'messages',
                 filter: `receiver_id=eq.${user.id}`,
             }, (payload) => {
-                if (payload.new.sender_id === selectedChat) {
+                if (payload.new.sender_id === selectedChat && payload.new.id !== undefined) {
                     fetchAndMergeMessage(payload.new.id);
                     markMessagesAsRead();
                 }
@@ -457,7 +474,7 @@ const Messages: React.FC = () => {
                 filter: `sender_id=eq.${user.id}`,
             }, (payload) => {
                 // Covers messages sent from another tab/device in this conversation
-                if (payload.new.receiver_id === selectedChat) {
+                if (payload.new.receiver_id === selectedChat && payload.new.id !== undefined) {
                     fetchAndMergeMessage(payload.new.id);
                 }
             })
@@ -493,13 +510,13 @@ const Messages: React.FC = () => {
 
     const checkBlockedStatus = useCallback(async () => {
         if (!selectedChat || !user) return;
-        const [{ data: blockingData }, { data: blockedByData }] = await Promise.all([
-            appClient.rpc('is_blocked', { target_id: selectedChat }),
-            appClient.rpc('is_blocked_by', { target_id: selectedChat }),
+        const [blockingData, blockedByData] = await Promise.all([
+            getIsBlocked(selectedChat),
+            getIsBlockedBy(selectedChat),
         ]);
 
-        setIsBlocking(!!blockingData);
-        setIsBlocked(!!blockedByData);
+        setIsBlocking(blockingData);
+        setIsBlocked(blockedByData);
     }, [selectedChat, user]);
 
     useEffect(() => {
@@ -517,7 +534,7 @@ const Messages: React.FC = () => {
     const blockUser = async () => {
         const activeChatId = selectedChat as string;
 
-        const { error } = await appClient.rpc('block_user', { target_id: activeChatId });
+        const { error } = await blockSocialUser(activeChatId);
         if (error) {
             console.error('Error blocking user:', error);
             toast.error(error.message || messagesCopy.blockFailed);
@@ -531,6 +548,27 @@ const Messages: React.FC = () => {
 
         setIsBlockConfirmOpen(false);
     };
+
+    useEffect(() => {
+        if (!selectedChat || !user) {
+            setSharedChatPassions([]);
+            return;
+        }
+
+        let active = true;
+        Promise.all([
+            getProfilePassions(user.id).catch(() => []),
+            getProfilePassions(selectedChat).catch(() => []),
+        ]).then(([mine, theirs]) => {
+            if (!active) return;
+            const mySet = new Set(mine);
+            setSharedChatPassions(theirs.filter((passion) => mySet.has(passion)));
+        });
+
+        return () => {
+            active = false;
+        };
+    }, [selectedChat, user]);
 
     const sendMessage = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -547,6 +585,8 @@ const Messages: React.FC = () => {
         const optimisticMessage: Message = {
             id: tempId,
             created_at: new Date().toISOString(),
+            read_at: null,
+            isOptimistic: true,
             sender_id: userId,
             receiver_id: activeChatId,
             content,
@@ -567,6 +607,7 @@ const Messages: React.FC = () => {
         }).select(`
             id,
             created_at,
+            read_at,
             sender_id,
             receiver_id,
             content,
@@ -628,14 +669,83 @@ const Messages: React.FC = () => {
     }, [hydrateCachedConversation, router]);
 
     const currentChatUser = conversations.find(c => c.user_id === selectedChat);
+    const totalUnreadCount = useMemo(
+        () => conversations.reduce((sum, convo) => sum + (convo.unread ?? 0), 0),
+        [conversations]
+    );
+    const filteredConversations = useMemo(() => {
+        const needle = conversationFilter.trim().toLowerCase();
+        return conversations.filter((convo) => {
+            if (conversationMode === 'unread' && (convo.unread ?? 0) === 0) {
+                return false;
+            }
+            if (!needle) return true;
+            return (
+                (convo.full_name ?? '').toLowerCase().includes(needle) ||
+                (convo.last_message ?? '').toLowerCase().includes(needle)
+            );
+        });
+    }, [conversations, conversationFilter, conversationMode]);
+
+    const starterSuggestions = useMemo(() => {
+        if (sharedChatPassions.length > 0) {
+            const firstPassion = sharedChatPassions[0];
+            return [
+                `Hey! I noticed we both love ${firstPassion} — how did you get into it?`,
+                `Hi! Always great to meet someone else into ${firstPassion}.`,
+            ];
+        }
+        return [
+            'Hey! Nice to connect — what have you been working on lately?',
+            'Hi there! What got you into your favorite passion?',
+        ];
+    }, [sharedChatPassions]);
 
     return (
         <div className="editorial-shell flex h-[calc(100dvh-64px)] py-4 sm:py-6">
             <div className="glass-panel flex w-full overflow-hidden rounded-[2rem] text-foreground">
                 {/* Sidebar - Conversations List */}
                 <div className={`w-full md:w-1/3 lg:w-1/4 border-r border-line/20 flex flex-col bg-surface/35 ${selectedChat ? 'hidden md:flex' : 'flex'}`}>
-                    <div className="border-b border-line/20 p-4 sm:p-5">
-                        <h2 className="text-xl font-bold">{commonLabels.messages}</h2>
+                    <div className="border-b border-line/20 p-4 sm:p-5 space-y-3">
+                        <div className="flex items-center justify-between">
+                            <h2 className="text-xl font-bold">{commonLabels.messages}</h2>
+                            {totalUnreadCount > 0 && (
+                                <span className="rounded-full bg-brand/15 border border-brand/25 px-2.5 py-0.5 text-xs font-semibold text-brand">
+                                    {totalUnreadCount} unread
+                                </span>
+                            )}
+                        </div>
+                        {conversations.length > 0 && (
+                            <>
+                                <div className="relative">
+                                    <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" aria-hidden="true" />
+                                    <input
+                                        type="text"
+                                        value={conversationFilter}
+                                        onChange={(e) => setConversationFilter(e.target.value)}
+                                        placeholder="Filter chats..."
+                                        aria-label="Filter conversations"
+                                        className="w-full rounded-xl border border-line/25 bg-surface-secondary/70 py-2 pl-8 pr-3 text-xs text-foreground placeholder-faint focus:outline-none focus:ring-2 focus:ring-brand/40"
+                                    />
+                                </div>
+                                <div className="flex gap-1.5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setConversationMode('all')}
+                                        className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${conversationMode === 'all' ? 'bg-brand text-white' : 'bg-surface-secondary/60 text-faint hover:text-foreground'}`}
+                                    >
+                                        All
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setConversationMode('unread')}
+                                        className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${conversationMode === 'unread' ? 'bg-brand text-white' : 'bg-surface-secondary/60 text-faint hover:text-foreground'}`}
+                                    >
+                                        Unread{totalUnreadCount > 0 ? ` (${totalUnreadCount})` : ''}
+                                    </button>
+                                </div>
+                            </>
+                        )}
                     </div>
                     <div className="flex-grow overflow-y-auto">
                         {conversationsLoading ? (
@@ -668,8 +778,12 @@ const Messages: React.FC = () => {
                                     {messagesCopy.findPeople}
                                 </Link>
                             </div>
+                        ) : filteredConversations.length === 0 ? (
+                            <div className="p-6 text-center text-sm text-faint">
+                                No matching conversations.
+                            </div>
                         ) : (
-                            conversations.map(convo => (
+                            filteredConversations.map(convo => (
                                 <ConversationItem
                                     key={convo.user_id}
                                     userId={convo.user_id}
@@ -699,11 +813,19 @@ const Messages: React.FC = () => {
                                         <Link href={`/user/${selectedChat}`}>
                                             <Avatar seed={selectedChat} className="w-8 h-8 sm:w-10 sm:h-10 cursor-pointer hover:opacity-80 transition" />
                                         </Link>
-                                        <Link href={`/user/${selectedChat}`} className="hover:underline">
-                                            <h2 className="font-bold text-base sm:text-lg truncate max-w-[150px] sm:max-w-xs">
-                                                {getDisplayFullName(currentChatUser?.full_name || selectedChatName)}
-                                            </h2>
-                                        </Link>
+                                        <div>
+                                            <Link href={`/user/${selectedChat}`} className="hover:underline">
+                                                <h2 className="font-bold text-base sm:text-lg truncate max-w-[150px] sm:max-w-xs">
+                                                    {getDisplayFullName(currentChatUser?.full_name || selectedChatName)}
+                                                </h2>
+                                            </Link>
+                                            {onlineUsers.has(selectedChat) && (
+                                                <p className="flex items-center gap-1.5 text-xs text-approval-soft font-medium">
+                                                    <span className="h-2 w-2 rounded-full bg-approval animate-pulse" />
+                                                    Online now
+                                                </p>
+                                            )}
+                                        </div>
                                     </div>
                                     <div className="flex items-center gap-1 sm:gap-2">
                                         <button
@@ -739,17 +861,55 @@ const Messages: React.FC = () => {
                                 {messages.map((msg, index) => {
                                     const isMe = msg.sender_id === user?.id;
                                     const showAvatar = !isMe && (index === 0 || messages[index - 1].sender_id !== msg.sender_id);
+                                    const currentDay = new Date(msg.created_at).toDateString();
+                                    const prevDay = index > 0 ? new Date(messages[index - 1].created_at).toDateString() : null;
+                                    const dayLabel = currentDay !== prevDay ? formatMessageDate(msg.created_at) : null;
                                     return (
-                                        <MessageItem
-                                            key={getMessageRenderKey(msg)}
-                                            content={msg.content}
-                                            createdAt={msg.created_at}
-                                            isMe={isMe}
-                                            showAvatar={showAvatar}
-                                            senderId={msg.sender_id}
-                                        />
+                                        <div key={getMessageRenderKey(msg)}>
+                                            {dayLabel && (
+                                                <div className="my-4 flex items-center justify-center">
+                                                    <span className="glass-surface rounded-full px-3 py-1 text-[11px] font-medium text-faint">
+                                                        {dayLabel}
+                                                    </span>
+                                                </div>
+                                            )}
+                                            <MessageItem
+                                                content={msg.content}
+                                                createdAt={msg.created_at}
+                                                readAt={msg.read_at}
+                                                isOptimistic={msg.isOptimistic}
+                                                isMe={isMe}
+                                                showAvatar={showAvatar}
+                                                senderId={msg.sender_id}
+                                            />
+                                        </div>
                                     );
                                 })}
+                                {!loading && messages.length === 0 && !isBlocking && !isBlocked && (
+                                    <div className="flex flex-col items-center justify-center py-8 text-center">
+                                        <div className="glass-surface mb-3 rounded-full p-3 text-brand">
+                                            <Sparkles size={20} />
+                                        </div>
+                                        <p className="text-sm font-semibold text-foreground">Start the conversation</p>
+                                        <p className="mt-1 max-w-sm text-xs text-muted">
+                                            {sharedChatPassions.length > 0
+                                                ? `You share ${sharedChatPassions.join(', ')}. Try an icebreaker below:`
+                                                : 'Break the ice with a friendly opener:'}
+                                        </p>
+                                        <div className="mt-4 flex flex-wrap justify-center gap-2 max-w-lg">
+                                            {starterSuggestions.map((prompt) => (
+                                                <button
+                                                    key={prompt}
+                                                    type="button"
+                                                    onClick={() => setNewMessage(prompt)}
+                                                    className="glass-surface rounded-xl px-3 py-2 text-xs text-left text-muted transition hover:border-brand/40 hover:text-foreground"
+                                                >
+                                                    “{prompt}”
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
                                 {loading && (
                                     <div className="flex justify-center items-center h-full">
                                         <Loader2 className="animate-spin text-brand w-8 h-8" />

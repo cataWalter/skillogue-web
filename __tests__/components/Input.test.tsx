@@ -49,4 +49,15 @@ describe('Input Component', () => {
         expect(screen.getByLabelText('Email')).toHaveClass('border-danger');
         expect(screen.getByText('Required')).toHaveClass('text-danger');
     });
+
+    it('toggles password visibility when type is password', () => {
+        render(<Input label="Password" id="password" type="password" />);
+        const input = screen.getByLabelText('Password');
+        expect(input).toHaveAttribute('type', 'password');
+
+        const toggle = screen.getByRole('button', { name: 'Show value' });
+        fireEvent.click(toggle);
+        expect(input).toHaveAttribute('type', 'text');
+        expect(screen.getByRole('button', { name: 'Hide value' })).toHaveAttribute('aria-pressed', 'true');
+    });
 });
